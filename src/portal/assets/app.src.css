@@ -102,6 +102,8 @@
   .btn-outline-light { @apply border border-white/40 text-white hover:bg-white/10; }
   .btn-danger { @apply bg-red-700 text-white hover:bg-red-800; }
   .btn-ghost { @apply text-ink-800 hover:bg-ink-100; }
+  .btn-soft-red { @apply bg-[#fee2e2] text-[#b91c1c] hover:bg-[#fecaca]; }
+  .btn-soft-yellow { @apply bg-[#fef9c3] text-[#854d0e] hover:bg-[#fef08a]; }
 
   /* Forms */
   .label { @apply mb-1.5 block text-sm font-medium text-ink-800; }

@@ -46,7 +46,7 @@ To stop: `powershell -File scripts/dev-stack.ps1 stop`
 
 **Staff and safety**
 - Each person sees only the tools for their job (front desk, housekeeping, maintenance, cashier, manager, data steward, IT).
-- Staff sign in with a password and a 6-digit code.
+- Staff sign in on their own page (`/staff/login`) with a password and a 6-digit code. Guests use `/login`.
 - An activity log of who did what, a system health page and a list of privacy requests for IT.
 - A data steward can find and merge duplicate guest records.
 
@@ -54,14 +54,14 @@ To stop: `powershell -File scripts/dev-stack.ps1 stop`
 
 Every account uses the password **`ma-hotel-demo`**.
 
-**Guests** need only the email and password.
+**Guests** need only the email and password, on the normal sign-in page (`/login`).
 
 | Email | What to try |
 | --- | --- |
 | `guest@example.test` | Booking a room and your own bookings |
 | `maribel.dizon@example.com` | A sample guest who already has bookings |
 
-**Staff** also need a 6-digit code, like a bank app. The code key is **`JBSWY3DPEHPK3PXP`**, the same for every staff account.
+**Staff** sign in at `/staff/login` (the "Staff sign in" link in the footer) and also need a 6-digit code, like a bank app. A staff account is turned away from `/login`, and a guest account from `/staff/login`. The code key is **`JBSWY3DPEHPK3PXP`**, the same for every staff account.
 
 | Email | Role | What to try |
 | --- | --- | --- |

@@ -15,6 +15,10 @@ final class PublicSite
 
     public static function home(Ctx $c): array
     {
+        // The public landing page does not fit inside the staff layout, so signed-in staff go to their dashboard.
+        if ($c->isStaff()) {
+            return View::redirect('/staff');
+        }
         return View::page($c, 'home', ['types' => self::publicTypes($c), 'mainClass' => ''], '');
     }
 
@@ -415,9 +419,8 @@ final class PublicSite
         if ($c->user() !== null) {
             return View::redirect(self::home4($c->role()));
         }
-        $c->auth->clearPending();   // opening the sign-in page again starts a staff sign-in over
         $next = $c->q('next');
-        return View::page($c, 'login', ['next' => $next, 'email' => '', 'error' => null, 'otpNeeded' => false, 'context' => self::bookingContext($c, $next)], 'Sign in');
+        return View::page($c, 'login', ['next' => $next, 'email' => '', 'error' => null, 'context' => self::bookingContext($c, $next)], 'Sign in');
     }
 
     public static function loginPost(Ctx $c): array
@@ -425,21 +428,47 @@ final class PublicSite
         $c->checkCsrf();
         $email = strtolower($c->post('email'));
         $next = $c->post('next');
-        $codeStep = $c->post('step') === 'code';   // staff step two: only the 6-digit code, the password was accepted a moment ago
         try {
             $c->auth->throttle($c->req->ip());
-            [, $d] = $codeStep
-                ? $c->auth->attemptPending($c->post('otp'), $c->req->ip())
-                : $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip());
+            // Guests only: a staff account is turned away here and uses /staff/login. Any posted code is ignored.
+            [, $d] = $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), '', $c->req->ip(), 'guest');
             $safe = self::safeNext($next);
             return View::redirect($safe ?? self::home4($d['role']));
         } catch (ApiException $e) {
             $status = $e->errorCode === 'RATE_LIMITED' || $e->errorCode === 'ACCOUNT_LOCKED' ? 429 : 401;
+            // Guests never see the word "code": it only matters to staff.
+            $msg = $e->errorCode === 'INVALID_CREDENTIALS' ? "That email and password don't match. Try again or reset your password." : $e->getMessage();
+            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $msg, 'context' => self::bookingContext($c, $next)], 'Sign in', $status);
+        }
+    }
+
+    public static function staffLogin(Ctx $c): array
+    {
+        if ($c->user() !== null) {
+            return View::redirect(self::home4($c->role()));
+        }
+        $c->auth->clearPending();   // opening the staff sign-in page again starts over
+        return View::page($c, 'staff/login', ['next' => $c->q('next'), 'email' => '', 'error' => null, 'otpNeeded' => false], 'Staff sign in');
+    }
+
+    public static function staffLoginPost(Ctx $c): array
+    {
+        $c->checkCsrf();
+        $email = strtolower($c->post('email'));
+        $next = $c->post('next');
+        $codeStep = $c->post('step') === 'code';   // step two: only the 6-digit code, the password was accepted a moment ago
+        try {
+            $c->auth->throttle($c->req->ip());
+            $codeStep
+                ? $c->auth->attemptPending($c->post('otp'), $c->req->ip())
+                : $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip(), 'staff');
+            return View::redirect(self::safeNext($next) ?? '/staff');
+        } catch (ApiException $e) {
+            $status = $e->errorCode === 'RATE_LIMITED' || $e->errorCode === 'ACCOUNT_LOCKED' ? 429 : 401;
             $otpNeeded = $e->errorCode === 'OTP_REQUIRED' || ($codeStep && $c->auth->hasPending());
-            // Guests never see the word "code": it only matters to staff, who typed one. Asking for the code is a next step, not an error.
-            $msg = $e->errorCode === 'OTP_REQUIRED' ? null
-                : ($e->errorCode === 'INVALID_CREDENTIALS' && $c->post('otp') === '' ? "That email and password don't match. Try again or reset your password." : $e->getMessage());
-            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $msg, 'otpNeeded' => $otpNeeded, 'context' => self::bookingContext($c, $next)], 'Sign in', $e->errorCode === 'OTP_REQUIRED' ? 200 : $status);
+            // Asking for the code is the next step, not an error.
+            $msg = $e->errorCode === 'OTP_REQUIRED' ? null : $e->getMessage();
+            return View::page($c, 'staff/login', ['next' => $next, 'email' => $email, 'error' => $msg, 'otpNeeded' => $otpNeeded], 'Staff sign in', $e->errorCode === 'OTP_REQUIRED' ? 200 : $status);
         }
     }
 

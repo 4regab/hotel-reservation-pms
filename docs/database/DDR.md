@@ -700,7 +700,7 @@ Constraints:
 | `usp_roomops_lockCleaningTask` | procedure | @task_id nchar | `cleaning_task` (table) |  |
 | `usp_roomops_lockRoom` | procedure | @room_id nchar | `room` (table) |  |
 | `usp_roomops_lockStay` | procedure | @reservation_id nchar | `stay` (table) |  |
-| `usp_roomops_markTaskCleaned` | procedure | @task_id nchar |  | `cleaning_task` (table) |
+| `usp_roomops_markTaskCleaned` | procedure | @task_id nchar, @assignee nchar |  | `cleaning_task` (table) |
 | `usp_roomops_pickReadyRooms` | procedure | @room_type_id nchar, @quantity int, @check_in date, @check_out date | `room` (table), `room_assignment` (table) |  |
 | `usp_roomops_rejectBlock` | procedure | @block_id nchar, @decided_by nchar, @note nvarchar |  | `maintenance_block` (table) |
 | `usp_roomops_releaseRoom` | procedure | @room_id nchar, @task_id nchar |  | `cleaning_task` (table), `room` (table) |

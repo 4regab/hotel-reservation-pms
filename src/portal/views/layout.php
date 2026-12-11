@@ -204,6 +204,7 @@ $menuLinks = $role === 'guest'
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/rooms">Rooms and suites</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/search">Book a room</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/privacy">How we use your data</a></li>
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/staff/login">Staff sign in</a></li>
       </ul>
     </div>
   </div>

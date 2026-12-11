@@ -214,4 +214,29 @@ check(true, 'and the new one works');
 $job = $P->query("SELECT payload FROM notification_job WHERE type = 'EMAIL_PASSWORD_RESET' AND account_id = (SELECT account_id FROM account WHERE email = " . $P->quote($email2) . ')')->fetchColumn();
 check($job === null, 'the raw reset token is wiped from the job once the email is sent');
 
+// Separate sign-in pages: only the staff page asks for the 6-digit code.
+$anon = new Client(base());
+[$s, $page] = $anon->get('/login');
+check($s === 200 && is_string($page) && !str_contains($page, 'name="otp"'), 'the customer sign-in page has no code field');
+[$s, $page] = $anon->get('/staff/login');
+check($s === 200 && is_string($page) && !str_contains($page, 'name="otp"'), 'the staff sign-in page asks for the password first, not the code');
+// Posts a form the way a browser does: the hidden _csrf value comes from the page the form was on ($pg, or a fresh GET when none).
+$post = static function (Client $cl, string $path, array $fields, ?string $pg = null): array {
+    $pg ??= (string) $cl->get($path)[1];
+    preg_match('/name="_csrf" value="([^"]+)"/', $pg, $m);
+    return $cl->req('POST', $path, null, [], http_build_query($fields + ['_csrf' => $m[1] ?? '']), true);
+};
+$staffEmail = 'reception@example.test';
+$demoPass = getenv('DEMO_PASSWORD') ?: 'ma-hotel-demo';
+[$s, $page] = $post($anon, '/login', ['email' => $staffEmail, 'password' => $demoPass]);
+check($s === 401 && is_string($page) && str_contains($page, 'staff sign-in page') && !str_contains($page, 'name="otp"'), 'a staff account on the customer page is sent to the staff page, with no code field');
+$two = new Client(base());
+[$s, $page] = $post($two, '/staff/login', ['email' => $staffEmail, 'password' => $demoPass]);
+$stepTwoPage = (string) $page;
+check($s === 200 && is_string($page) && str_contains($page, 'name="otp"') && str_contains($page, 'name="step"') && !str_contains($page, 'name="password"'), 'staff step two asks only for the code');
+[$s, , $h] = $post($two, '/staff/login', ['step' => 'code', 'otp' => Portal\Totp::code(getenv('DEMO_TOTP_SECRET') ?: 'JBSWY3DPEHPK3PXP', time())], $stepTwoPage);
+check($s === 303 && ($h['location'] ?? '') === '/staff', 'the right code finishes staff sign-in without the password again');
+[$s, , $h] = (new Client(base()))->get('/staff');
+check($s === 303 && str_starts_with($h['location'] ?? '', '/staff/login?next='), 'a signed-out visit to a staff page goes to the staff sign-in page');
+
 echo "features passed ({$GLOBALS['passed']} checks)\n";

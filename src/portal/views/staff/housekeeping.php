@@ -53,11 +53,11 @@ $act = function (array $room, ?array $task, bool $withReport = true) use ($c, $m
     $running = $running && $running['status'] === 'APPROVED' && $running['startDate'] <= $today ? $running : null;   // a repair that is running today
     if ($room['readiness'] === 'OUT_OF_SERVICE' && $running) { $main .= '<span class="text-xs text-ink-600">Blocked by maintenance until ' . e(d_short($running['endDate'])) . '</span>'; }
     elseif ($room['readiness'] === 'OUT_OF_SERVICE') { $main .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Back in service', $st('DIRTY'), 'btn-secondary'); }
-    if ($room['readiness'] === 'READY') { $more .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Mark dirty', $st('DIRTY'), 'btn-ghost w-full justify-start'); }
+    if ($room['readiness'] === 'READY') { $more .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Mark dirty', $st('DIRTY'), 'btn-soft-yellow w-full justify-start'); }
 
     if (in_array($room['readiness'], ['READY', 'DIRTY'], true)) {
         // Out of service needs a reason and a second look: the room cannot be sold or given to a guest until it is put back.
-        $more .= '<details class="w-full"><summary class="btn btn-ghost btn-sm w-full cursor-pointer justify-start">Out of service<span class="sr-only"> room ' . e($room['roomNumber']) . '</span></summary>'
+        $more .= '<details class="w-full"><summary class="btn btn-soft-red btn-sm w-full cursor-pointer justify-start">Out of service<span class="sr-only"> room ' . e($room['roomNumber']) . '</span></summary>'
             . form_open($c, '/staff/housekeeping/rooms/' . $id . '/status', 'mt-2 grid gap-2', 'data-confirm="Take room ' . e($room['roomNumber']) . ' out of service? It cannot be sold or given to a guest until it is put back."')
             . $st('OUT_OF_SERVICE') . '<div><label class="label" for="oos-' . e($id) . '">Why?</label><input class="input" id="oos-' . e($id) . '" name="reason" required maxlength="120"></div><button class="btn btn-secondary btn-sm">Confirm</button></form></details>';
     }

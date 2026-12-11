@@ -109,7 +109,7 @@ final class StaffDashboard
             $names = $tasks ? $c->accounts->names(array_values(array_filter(array_unique(array_column($tasks, 'assignee'))))) : [];
             $who = fn (?string $id): string => $id !== null && isset($names[$id]) ? ' by ' . explode(' ', $names[$id])[0] : '';
             $typeName = StaffSite::activeTypes($c);
-            $taskRow = fn (array $t, string $sub, ?array $badge) => $row('Room ' . $t['roomNumber'], 'Floor ' . $t['floor'] . ' · ' . ($typeName[$roomBy[$t['roomId']]['roomTypeId'] ?? ''] ?? '') . ' · ' . $sub, '/staff/housekeeping', $badge, '', null);
+            $taskRow = fn (array $t, string $sub, ?array $badge) => $row('Room ' . $t['roomNumber'], 'Floor ' . $t['floor'] . ' · ' . ($typeName[$roomBy[$t['roomId']]['roomTypeId'] ?? ''] ?? '') . ' · ' . $sub, '/staff/housekeeping', $badge, '', ['Open', '/staff/housekeeping']);
             if ($role === 'housekeeping') {
                 $strip[] = ['Rooms not ready', $dash($notReady), '/staff/housekeeping', $fd ? count($fd['arrivals']) . ' arriving today' : '', $fd !== null && count($fd['arrivals']) > 0 && ($notReady ?? 0) > 0];
                 $strip[] = ['To clean', $dash($tasks === null ? null : count($by['OPEN'])), '/staff/housekeeping', '', false];
