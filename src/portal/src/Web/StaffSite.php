@@ -53,6 +53,7 @@ final class StaffSite
         $cards = [];
         $today = today();
         $frontDesk = null;
+        $housekeeping = null;
         $try = function (callable $f) {
             try {
                 return $f();
@@ -94,6 +95,17 @@ final class StaffSite
             $t = $try(fn () => $c->svc('roomops', 'GET', '/internal/cleaning-tasks')['tasks']);
             $cards[] = ['Rooms to clean', $t === null ? '-' : (string) count(array_filter($t, fn ($x) => in_array($x['status'], ['OPEN', 'IN_PROGRESS'], true))), '/staff/housekeeping', 'Open the task board'];
             $cards[] = ['Awaiting inspection', $t === null ? '-' : (string) count(array_filter($t, fn ($x) => $x['status'] === 'CLEANED')), '/staff/housekeeping', 'Inspect and release'];
+            if ($role === 'housekeeping') {
+                // First five cleaning tasks per status, oldest first, read from the same list as the cards above.
+                // A null list means Room Operations could not be reached, which the view reports differently from an empty list.
+                $housekeeping = ['OPEN' => null, 'IN_PROGRESS' => null, 'CLEANED' => null];
+                if ($t !== null) {
+                    usort($t, fn ($a, $b) => strcmp((string) $a['createdAt'], (string) $b['createdAt']));
+                    foreach (array_keys($housekeeping) as $status) {
+                        $housekeeping[$status] = array_slice(array_values(array_filter($t, fn ($x) => $x['status'] === $status)), 0, 5);
+                    }
+                }
+            }
         }
         if ($role === 'maintenance') {
             $b = $try(fn () => $c->svc('roomops', 'GET', '/internal/maintenance-blocks?status=APPROVED')['blocks']);
@@ -119,7 +131,7 @@ final class StaffSite
             $cards[] = ['System health', 'Check', '/staff/admin/health', 'Services, jobs and email'];
             $cards[] = ['Audit log', 'View', '/staff/admin/audit', 'Who did what'];
         }
-        return View::page($c, 'staff/dashboard', ['cards' => $cards, 'frontDesk' => $frontDesk, 'role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
+        return View::page($c, 'staff/dashboard', ['cards' => $cards, 'frontDesk' => $frontDesk, 'housekeeping' => $housekeeping, 'role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
     }
 
     /** Items waiting for a manager: refunds, guarantees, maintenance conflicts, early arrivals, OTA requests, exports. */

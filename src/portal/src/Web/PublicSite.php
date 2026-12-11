@@ -15,6 +15,10 @@ final class PublicSite
 
     public static function home(Ctx $c): array
     {
+        // The public landing page does not fit inside the staff layout, so signed-in staff go to their dashboard.
+        if ($c->isStaff()) {
+            return View::redirect('/staff');
+        }
         $types = $c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'];
         return View::page($c, 'home', ['types' => $types, 'mainClass' => ''], '');
     }
