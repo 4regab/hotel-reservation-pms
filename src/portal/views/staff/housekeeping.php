@@ -13,8 +13,8 @@ $act = function (array $room, ?array $task) use ($c, $me) {
         $own = $task['assignee'] === $me && $c->role() !== 'manager';
         $out .= $own ? '<span class="text-xs text-ink-600">Another person must inspect</span>' : $btn('/staff/housekeeping/tasks/' . $task['taskId'] . '/inspect', 'Inspect and release', '', 'btn-primary');
     }
-    if (in_array($room['readiness'], ['READY', 'DIRTY'], true)) { $out .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Out of service', $st('OUT_OF_SERVICE'), 'btn-ghost'); }
-    if ($room['readiness'] === 'READY') { $out .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Mark dirty', $st('DIRTY'), 'btn-ghost'); }
+    if (in_array($room['readiness'], ['READY', 'DIRTY'], true)) { $out .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Out of service', $st('OUT_OF_SERVICE'), 'btn-soft-red'); }
+    if ($room['readiness'] === 'READY') { $out .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Mark dirty', $st('DIRTY'), 'btn-soft-yellow'); }
     if ($room['readiness'] === 'OUT_OF_SERVICE') { $out .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Back in service', $st('DIRTY'), 'btn-secondary'); }
     return $out;
 }; ?>

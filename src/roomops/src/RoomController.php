@@ -146,10 +146,11 @@ final class RoomController
             if ($t['status'] !== 'IN_PROGRESS') {
                 throw new ApiException(409, 'INVALID_TRANSITION', 'Start cleaning first (the room must be CLEANING)');
             }
-            if ($t['assignee'] !== $u['accountId'] && $u['role'] !== 'manager') {
+            // A task with no assignee (a room put into cleaning before tasks followed room status) is claimed by whoever finishes it.
+            if ($t['assignee'] !== null && $t['assignee'] !== $u['accountId'] && $u['role'] !== 'manager') {
                 throw new ApiException(403, 'FORBIDDEN', 'This task belongs to another cleaner');
             }
-            Db::call($this->pdo, 'usp_roomops_markTaskCleaned', ['task_id' => $p['id']]);
+            Db::call($this->pdo, 'usp_roomops_markTaskCleaned', ['task_id' => $p['id'], 'assignee' => $u['accountId']]);
             return [200, ['taskId' => $p['id'], 'status' => 'CLEANED']];
         });
     }
