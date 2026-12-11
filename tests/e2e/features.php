@@ -209,4 +209,13 @@ check(true, 'and the new one works');
 $job = $P->query("SELECT payload FROM notification_job WHERE type = 'EMAIL_PASSWORD_RESET' AND account_id = (SELECT account_id FROM account WHERE email = " . $P->quote($email2) . ')')->fetchColumn();
 check($job === null, 'the raw reset token is wiped from the job once the email is sent');
 
+// Separate sign-in pages: only the staff page asks for the 6-digit code.
+$anon = new Client(base());
+[$s, $page] = $anon->get('/login');
+check($s === 200 && is_string($page) && !str_contains($page, 'name="otp"'), 'the customer sign-in page has no code field');
+[$s, $page] = $anon->get('/staff/login');
+check($s === 200 && is_string($page) && str_contains($page, 'name="otp"'), 'the staff sign-in page has the code field');
+[$s, , $h] = (new Client(base()))->get('/staff');
+check($s === 303 && str_starts_with($h['location'] ?? '', '/staff/login?next='), 'a signed-out visit to a staff page goes to the staff sign-in page');
+
 echo "features passed ({$GLOBALS['passed']} checks)\n";

@@ -15,6 +15,10 @@ final class PublicSite
 
     public static function home(Ctx $c): array
     {
+        // The public landing page does not fit inside the staff layout, so signed-in staff go to their dashboard.
+        if ($c->isStaff()) {
+            return View::redirect('/staff');
+        }
         $types = $c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'];
         return View::page($c, 'home', ['types' => $types, 'mainClass' => ''], '');
     }
@@ -253,7 +257,7 @@ final class PublicSite
         if ($c->user() !== null) {
             return View::redirect(self::home4($c->role()));
         }
-        return View::page($c, 'login', ['next' => $c->q('next'), 'email' => '', 'error' => null, 'otpNeeded' => false], 'Sign in');
+        return View::page($c, 'login', ['next' => $c->q('next'), 'email' => '', 'error' => null], 'Sign in');
     }
 
     public static function loginPost(Ctx $c): array
@@ -263,12 +267,36 @@ final class PublicSite
         $next = $c->post('next');
         try {
             $c->auth->throttle($c->req->ip());
-            [, $d] = $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip());
+            // Guests only: a staff account is turned away here and uses /staff/login. Any posted code is ignored.
+            [, $d] = $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), '', $c->req->ip(), 'guest');
             $safe = self::safeNext($next);
             return View::redirect($safe ?? self::home4($d['role']));
         } catch (ApiException $e) {
             $status = $e->errorCode === 'RATE_LIMITED' || $e->errorCode === 'ACCOUNT_LOCKED' ? 429 : 401;
-            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $e->getMessage(), 'otpNeeded' => $e->errorCode === 'OTP_REQUIRED'], 'Sign in', $status);
+            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $e->getMessage()], 'Sign in', $status);
+        }
+    }
+
+    public static function staffLogin(Ctx $c): array
+    {
+        if ($c->user() !== null) {
+            return View::redirect(self::home4($c->role()));
+        }
+        return View::page($c, 'staff/login', ['next' => $c->q('next'), 'email' => '', 'error' => null], 'Staff sign in');
+    }
+
+    public static function staffLoginPost(Ctx $c): array
+    {
+        $c->checkCsrf();
+        $email = strtolower($c->post('email'));
+        $next = $c->post('next');
+        try {
+            $c->auth->throttle($c->req->ip());
+            $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip(), 'staff');
+            return View::redirect(self::safeNext($next) ?? '/staff');
+        } catch (ApiException $e) {
+            $status = $e->errorCode === 'RATE_LIMITED' || $e->errorCode === 'ACCOUNT_LOCKED' ? 429 : 401;
+            return View::page($c, 'staff/login', ['next' => $next, 'email' => $email, 'error' => $e->getMessage()], 'Staff sign in', $status);
         }
     }
 

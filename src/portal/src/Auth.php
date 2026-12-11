@@ -76,8 +76,11 @@ final class Auth
         return $this->attempt(strtolower(trim((string) ($b['email'] ?? ''))), (string) ($b['password'] ?? ''), (string) ($b['otp'] ?? ''), $r->ip());
     }
 
-    /** Shared by the JSON API and the sign-in page. Same message for every failure, so nothing reveals which emails exist. */
-    public function attempt(string $email, string $password, string $otp, string $ip): array
+    /**
+     * Shared by the JSON API and the sign-in pages. Same message for every failure, so nothing reveals which emails exist.
+     * $audience: 'any' (API, register), 'guest' (customer page) or 'staff' (staff page). A page only accepts its own kind of account.
+     */
+    public function attempt(string $email, string $password, string $otp, string $ip, string $audience = 'any'): array
     {
         $a = Db::call($this->pdo, 'usp_auth_getLogin', ['email' => $email])->fetch();
         $passwordOk = password_verify($password, $a['password_hash'] ?? self::DUMMY_HASH);
@@ -96,6 +99,13 @@ final class Auth
         };
         if ($a === false || !$passwordOk || !(int) $a['active']) {
             $fail('password');
+        }
+        // The password was right, so this is not a failed attempt: no failure is recorded and no session is created.
+        if ($audience === 'guest' && Rbac::isStaff($a['role'])) {
+            throw new ApiException(401, 'STAFF_ACCOUNT', 'This is a staff account. Please use the staff sign-in page.');
+        }
+        if ($audience === 'staff' && !Rbac::isStaff($a['role'])) {
+            throw new ApiException(401, 'INVALID_CREDENTIALS', 'Wrong email, password or code');
         }
         if (Rbac::isStaff($a['role'])) {
             if ($otp === '') {

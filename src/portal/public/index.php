@@ -53,7 +53,10 @@ $web = static function (callable $handler) use ($ctx): Closure {
             return $handler($c, ...array_values($p));
         } catch (ApiException $e) {
             if ($e->status === 401) {
-                return View::redirect('/login?next=' . rawurlencode($r->method === 'GET' ? $r->path . (isset($_SERVER['QUERY_STRING']) && $_SERVER['QUERY_STRING'] !== '' ? '?' . $_SERVER['QUERY_STRING'] : '') : '/account'));
+                // Staff pages send visitors to the staff sign-in page, everything else to the customer one.
+                $staff = $r->path === '/staff' || (str_starts_with($r->path, '/staff/') && $r->path !== '/staff/login');
+                $next = $r->method === 'GET' ? $r->path . (isset($_SERVER['QUERY_STRING']) && $_SERVER['QUERY_STRING'] !== '' ? '?' . $_SERVER['QUERY_STRING'] : '') : ($staff ? '/staff' : '/account');
+                return View::redirect(($staff ? '/staff/login' : '/login') . '?next=' . rawurlencode($next));
             }
             return match (true) {
                 $e->status === 403 => View::error($c, 403, 'Not allowed', Ctx::friendly($e)),
@@ -87,6 +90,8 @@ $router->add('GET', '/mock/paymongo/checkout/{id}', $web(PublicSite::mockCheckou
 $router->add('POST', '/mock/paymongo/checkout/{id}', $web(PublicSite::mockPay(...)));
 $router->add('GET', '/login', $web(PublicSite::login(...)));
 $router->add('POST', '/login', $web(PublicSite::loginPost(...)));
+$router->add('GET', '/staff/login', $web(PublicSite::staffLogin(...)));
+$router->add('POST', '/staff/login', $web(PublicSite::staffLoginPost(...)));
 $router->add('POST', '/logout', $web(PublicSite::logout(...)));
 $router->add('GET', '/register', $web(PublicSite::register(...)));
 $router->add('POST', '/register', $web(PublicSite::registerPost(...)));

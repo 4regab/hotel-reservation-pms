@@ -65,7 +65,7 @@ Running `start` again is safe. It stops the old processes first, and the migrati
 
 ## 4. Sign in
 
-Every demo account uses the password `ma-hotel-demo`. Staff also need a 6-digit code from the demo code key `JBSWY3DPEHPK3PXP`. The full list of accounts is in the [README](../README.md#test-accounts).
+Every demo account uses the password `ma-hotel-demo`. Guests sign in at `/login`. Staff sign in at `/staff/login` and also need a 6-digit code from the demo code key `JBSWY3DPEHPK3PXP`. The full list of accounts is in the [README](../README.md#test-accounts).
 Add the key to an authenticator app, or print the current code (codes change every 30 seconds):
 
 ```powershell

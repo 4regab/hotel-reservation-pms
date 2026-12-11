@@ -75,6 +75,19 @@ return [
         same(null, PublicSite::safeNext('https://evil.example'), 'absolute url refused');
         same(null, PublicSite::safeNext("/ok\nSet-Cookie: x"), 'header injection refused');
     },
+    'sign-in: guests and staff have separate pages, and only staff are asked for the code' => function (): void {
+        $root = dirname(__DIR__, 3) . '/src/portal';
+        $guest = (string) file_get_contents($root . '/views/login.php');
+        $staff = (string) file_get_contents($root . '/views/staff/login.php');
+        check(!str_contains($guest, 'otp') && !str_contains($guest, '6-digit'), 'the customer page has no code field');
+        check(str_contains($guest, 'href="/staff/login"'), 'the customer page links to staff sign-in');
+        check(preg_match('/field\(\'6-digit code\', \'otp\'[^\n]*\brequired\b/', $staff) === 1, 'the staff page has a required code field');
+        check(!str_contains($staff, '/register'), 'the staff page does not offer account creation');
+        $index = (string) file_get_contents($root . '/public/index.php');
+        check(str_contains($index, "add('GET', '/staff/login'") && str_contains($index, "add('POST', '/staff/login'"), 'both staff sign-in routes exist');
+        $auth = (string) file_get_contents($root . '/src/Auth.php');
+        check(str_contains($auth, "'STAFF_ACCOUNT'") && str_contains($auth, "string \$audience = 'any'"), 'Auth enforces the audience and defaults to any');
+    },
     'money text becomes centavos' => function (): void {
         same(125050, StaffSite::centavos('1,250.50'), 'with comma');
         same(85000, StaffSite::centavos('850'), 'whole pesos');

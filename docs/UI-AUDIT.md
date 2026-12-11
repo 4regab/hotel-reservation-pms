@@ -7,7 +7,7 @@ The pages checked:
 - **Public site:** home, rooms, room detail, search with results, search before choosing dates.
 - **Booking flow:** guest details, pay with the hold countdown, hold expired, waiting for payment, confirmed, and the test checkout (card, card errors, 3-D Secure step, GCash).
 - **Guest account:** my bookings (with bookings and empty), booking detail, profile, privacy.
-- **Sign-in:** sign in, sign-in error, register, forgot password, reset password.
+- **Sign-in:** sign in, staff sign in (`/staff/login`), sign-in error, register, forgot password, reset password.
 - **Staff:** dashboard (with cards and empty), front desk (with arrivals and empty), booking detail, walk-in, guests (with results and empty), housekeeping, maintenance, approvals, finance (payments, refunds, exports), partners, import result, rates, reports, users, new-account credentials, audit log, system health, privacy queue and detail, duplicate guests.
 - **Errors, print views and emails:** the 404 page, printable confirmation, receipt, and the four emails.
 

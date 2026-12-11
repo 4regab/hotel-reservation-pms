@@ -21,7 +21,20 @@ if ($role === 'guest') {
 $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 // The landing page draws its header on top of the hero photo.
 $onPhoto = $path === '/' && !$staff;
-$isActive = fn (array $l): bool => $path === $l[0] || ($l[0] !== '/' && $l[0] !== '/staff' && str_starts_with($path, $l[0] . '/'));
+// A link is current when the path is its own or below it, unless a longer link in the menu fits better
+// (on /account/privacy only "Privacy" is current, not "My bookings").
+$fits = fn (string $href): bool => $path === $href || ($href !== '/' && $href !== '/staff' && str_starts_with($path, $href . '/'));
+$isActive = function (array $l) use ($links, $fits): bool {
+    if (!$fits($l[0])) {
+        return false;
+    }
+    foreach ($links as $other) {
+        if (strlen($other[0]) > strlen($l[0]) && $fits($other[0])) {
+            return false;
+        }
+    }
+    return true;
+};
 $navLink = fn (array $l, string $cls = 'nav-link'): string => '<a href="' . e($l[0]) . '" class="' . $cls . '"' . ($isActive($l) ? ' aria-current="page"' : '') . '>' . e($l[1]) . '</a>';
 $firstName = e(explode(' ', (string) ($c->account()['full_name'] ?? 'Account'))[0]);
 $profile = $staff ? '/staff/account' : '/account/profile';
@@ -161,6 +174,7 @@ $profile = $staff ? '/staff/account' : '/account/profile';
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/rooms">Rooms and suites</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/search">Book a room</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="<?= $role === 'guest' ? '/account/privacy' : '/login?next=/account/privacy' ?>">Your data and privacy</a></li>
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/staff/login">Staff sign in</a></li>
       </ul>
     </div>
   </div>
