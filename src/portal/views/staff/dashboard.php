@@ -73,13 +73,15 @@ $roleLabel = ['reception' => 'Reception', 'housekeeping' => 'Housekeeping', 'mai
         <div class="table-wrap mt-3">
           <table class="table">
             <caption class="sr-only"><?= e($s['title']) ?></caption>
-            <thead><tr><th scope="col" class="w-2/5">Room</th><th scope="col" class="w-1/5">Floor</th><th scope="col" class="w-2/5">Since</th></tr></thead>
+            <thead><tr><th scope="col">Room</th><th scope="col">Floor</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
             <tbody>
               <?php foreach ($s['rows'] as $t) { ?>
                 <tr>
                   <td class="whitespace-nowrap font-semibold"><a class="link" href="/staff/housekeeping">Room <?= e($t['roomNumber']) ?></a></td>
                   <td class="whitespace-nowrap tabular-nums"><?= e($t['floor']) ?></td>
                   <td class="whitespace-nowrap tabular-nums"><?= e(dt($t['createdAt'])) ?></td>
+                  <td><?= badge($t['status']) ?></td>
+                  <td><a class="btn btn-secondary btn-sm" href="/staff/housekeeping">Open<span class="sr-only"> room <?= e($t['roomNumber']) ?></span></a></td>
                 </tr>
               <?php } ?>
             </tbody>
