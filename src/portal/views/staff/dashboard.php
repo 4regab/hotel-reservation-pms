@@ -71,13 +71,13 @@ $roleLabel = ['reception' => 'Reception', 'housekeeping' => 'Housekeeping', 'mai
         <div class="empty mt-3"><?= e($s['empty']) ?></div>
       <?php } else { ?>
         <div class="table-wrap mt-3">
-          <table class="table">
+          <table class="table table-fixed">
             <caption class="sr-only"><?= e($s['title']) ?></caption>
-            <thead><tr><th scope="col">Room</th><th scope="col">Floor</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+            <thead><tr><th scope="col" class="w-1/5 pl-6">Room</th><th scope="col" class="w-1/5">Floor</th><th scope="col" class="w-1/5">Since</th><th scope="col" class="w-1/5">Status</th><th scope="col" class="w-1/5"><span class="sr-only">Open</span></th></tr></thead>
             <tbody>
               <?php foreach ($s['rows'] as $t) { ?>
                 <tr>
-                  <td class="whitespace-nowrap font-semibold"><a class="link" href="/staff/housekeeping">Room <?= e($t['roomNumber']) ?></a></td>
+                  <td class="whitespace-nowrap pl-6 font-semibold"><a class="link" href="/staff/housekeeping">Room <?= e($t['roomNumber']) ?></a></td>
                   <td class="whitespace-nowrap tabular-nums"><?= e($t['floor']) ?></td>
                   <td class="whitespace-nowrap tabular-nums"><?= e(dt($t['createdAt'])) ?></td>
                   <td><?= badge($t['status']) ?></td>
