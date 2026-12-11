@@ -193,7 +193,7 @@ The data dictionary and logical model are generated from the live catalog in CI 
 | `usp_roomops_listRooms` | Procedure | Rooms by room number. @room_type_id NULL = all types. @with_stay = 1 adds the reservation that occupies each room. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_lockRoom` | Procedure | One room by id, row locked until the transaction ends (no row when unknown). | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_getRoom` | Procedure | One room by id, no lock (no row when unknown). | `005_procs_rooms_stay_maintenance.sql` |
-| `usp_roomops_setRoomStatus` | Procedure | Set a room's readiness and bump its version. For CLEANING, the room's open cleaning tasks go to IN_PROGRESS under @assignee. | `005_procs_rooms_stay_maintenance.sql` |
+| `usp_roomops_setRoomStatus` | Procedure | Set a room's readiness and bump its version. For CLEANING, the room's open cleaning tasks go to IN_PROGRESS under @assignee. A room that becomes DIRTY or CLEANING with no live task gets one. | `006_cleaning_tasks_follow_room_status.sql` |
 | `usp_roomops_takeRoomOutOfService` | Procedure | Take a room out of service when it is READY or DIRTY. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_pickReadyRooms` | Procedure | The first @quantity READY rooms of a type with no active assignment in the dates, locked, in room-number order. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_hasAssignmentOverlap` | Procedure | One row (x = 1) when the room has an active assignment that overlaps [@start_date, @end_date); no row otherwise. | `005_procs_rooms_stay_maintenance.sql` |
@@ -207,7 +207,7 @@ The data dictionary and logical model are generated from the live catalog in CI 
 | `usp_roomops_decideOverride` | Procedure | Approve or reject a PENDING early-arrival request. Returns affected = 0 when none was pending. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_listCleaningTasks` | Procedure | Up to 200 cleaning tasks whose status is in the comma list @statuses, oldest first. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_lockCleaningTask` | Procedure | One cleaning task by id, row locked until the transaction ends (no row when unknown). | `005_procs_rooms_stay_maintenance.sql` |
-| `usp_roomops_markTaskCleaned` | Procedure | The cleaner reports the task clean: status CLEANED. | `005_procs_rooms_stay_maintenance.sql` |
+| `usp_roomops_markTaskCleaned` | Procedure | The cleaner reports the task clean: status CLEANED. A task nobody has claimed yet is claimed by @assignee. | `006_cleaning_tasks_follow_room_status.sql` |
 | `usp_roomops_inspectTask` | Procedure | Inspection passed: the task is DONE and the room, if it is CLEANING, becomes READY. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_releaseRoom` | Procedure | A room left DIRTY after check-out gets an OPEN cleaning task. | `005_procs_rooms_stay_maintenance.sql` |
 | `usp_roomops_listStays` | Procedure | Rooms and times for the reservations in the comma list @ids, by room number. | `005_procs_rooms_stay_maintenance.sql` |
