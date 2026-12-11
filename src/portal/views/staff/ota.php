@@ -23,7 +23,7 @@
   </section>
 
   <section class="mt-10" aria-labelledby="imp-h"><h2 id="imp-h" class="text-xl font-semibold">Import bookings</h2>
-    <form method="post" action="/staff/ota/import" enctype="multipart/form-data" class="card card-pad mt-3 grid gap-4 sm:grid-cols-2 sm:items-end">
+    <form method="post" action="/staff/ota/import" enctype="multipart/form-data" class="card card-pad mt-3 grid gap-4 sm:grid-cols-2 sm:items-start">
       <?= csrf_field($c) ?>
       <?= select_field('Partner', 'partnerId', array_column($partners, 'name', 'partnerId'), '') ?>
       <div><label class="label" for="csv">CSV file</label><input class="input pt-2" id="csv" name="csv" type="file" accept=".csv,text/csv" required><p class="hint">Up to 500 rows and 256 KB. <a class="link" href="/staff/ota/template.csv">Download the template</a>.</p></div>

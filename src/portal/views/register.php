@@ -10,8 +10,41 @@
       <?= field('Email', 'email', 'email', $v['email'], 'required maxlength="160" autocomplete="email"') ?>
       <?= field('Mobile number', 'phone', 'tel', $v['phone'], 'required maxlength="40" autocomplete="tel"') ?>
       <div class="grid gap-5 sm:grid-cols-2">
-        <?= field('Password', 'password', 'password', '', 'required minlength="10" autocomplete="new-password"', 'At least 10 characters.') ?>
-        <?= field('Repeat password', 'password2', 'password', '', 'required minlength="10" autocomplete="new-password"') ?>
+        <div>
+          <label class="label" for="f-password">Password</label>
+          <div class="password-field">
+            <input class="input" id="f-password" name="password" type="password" value="" required minlength="10" autocomplete="new-password" aria-describedby="f-password-hint">
+            <button class="password-toggle" type="button" data-password-toggle aria-controls="f-password" aria-pressed="false" aria-label="Show password" data-show-label="Show password" data-hide-label="Hide password" hidden>
+              <svg data-password-icon="masked" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="m3 3 18 18"></path>
+              </svg>
+              <svg data-password-icon="revealed" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+          <p class="hint" id="f-password-hint">At least 10 characters.</p>
+        </div>
+        <div>
+          <label class="label" for="f-password2">Repeat password</label>
+          <div class="password-field">
+            <input class="input" id="f-password2" name="password2" type="password" value="" required minlength="10" autocomplete="new-password">
+            <button class="password-toggle" type="button" data-password-toggle aria-controls="f-password2" aria-pressed="false" aria-label="Show repeat password" data-show-label="Show repeat password" data-hide-label="Hide repeat password" hidden>
+              <svg data-password-icon="masked" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="m3 3 18 18"></path>
+              </svg>
+              <svg data-password-icon="revealed" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
       <?= checkbox_field('I have read how MA Hotel uses my data and agree to it for handling my bookings.', 'terms', false, 'required') ?>
       <?= checkbox_field('Send me occasional offers (optional, separate from booking emails).', 'marketing') ?>

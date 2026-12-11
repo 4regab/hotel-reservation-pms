@@ -52,6 +52,7 @@ final class StaffSite
         $role = $u['role'];
         $cards = [];
         $today = today();
+        $frontDesk = null;
         $try = function (callable $f) {
             try {
                 return $f();
@@ -65,6 +66,29 @@ final class StaffSite
             $cards[] = ['Arrivals today', $arr === null ? '-' : (string) count($arr), '/staff/reception?tab=arrivals', 'Check guests in'];
             $cards[] = ['In house', $in === null ? '-' : (string) count($in), '/staff/reception?tab=inhouse', 'See who is staying'];
             $cards[] = ['Departures today', $in === null ? '-' : (string) count(array_filter($in, fn ($r) => $r['checkOut'] <= $today)), '/staff/reception?tab=departures', 'Check guests out'];
+            if ($role === 'reception') {
+                // First five arrivals and departures for the dashboard tables, built from the lists fetched above.
+                // A null list means the service call failed, which the view reports differently from an empty list.
+                $departures = null;
+                $stays = [];
+                if ($in !== null) {
+                    $departures = array_values(array_filter($in, fn ($r) => $r['checkOut'] <= $today));
+                    usort($departures, fn ($a, $b) => [$a['checkOut'], $a['code']] <=> [$b['checkOut'], $b['code']]);
+                    $departures = array_slice($departures, 0, 5);
+                    $ids = array_column($departures, 'reservationId');
+                    if ($ids) {
+                        $found = $try(fn () => $c->svc('roomops', 'GET', '/internal/stays?reservationIds=' . implode(',', $ids))['stays']);
+                        foreach ($found ?? [] as $s) {
+                            $stays[$s['reservationId']] = implode(', ', array_column($s['rooms'], 'roomNumber'));
+                        }
+                    }
+                }
+                $frontDesk = [
+                    'arrivals' => $arr === null ? null : array_slice($arr, 0, 5),
+                    'departures' => $departures,
+                    'stays' => $stays,
+                ];
+            }
         }
         if (in_array($role, ['housekeeping', 'manager'], true)) {
             $t = $try(fn () => $c->svc('roomops', 'GET', '/internal/cleaning-tasks')['tasks']);
@@ -95,7 +119,7 @@ final class StaffSite
             $cards[] = ['System health', 'Check', '/staff/admin/health', 'Services, jobs and email'];
             $cards[] = ['Audit log', 'View', '/staff/admin/audit', 'Who did what'];
         }
-        return View::page($c, 'staff/dashboard', ['cards' => $cards, 'role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
+        return View::page($c, 'staff/dashboard', ['cards' => $cards, 'frontDesk' => $frontDesk, 'role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
     }
 
     /** Items waiting for a manager: refunds, guarantees, maintenance conflicts, early arrivals, OTA requests, exports. */
@@ -131,10 +155,10 @@ final class StaffSite
         $arrivals = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED&to=' . $today . '&order=arrival&limit=200')['reservations'];
         $inhouse = $c->svc('booking', 'GET', '/internal/reservations?status=CHECKED_IN&order=arrival&limit=200')['reservations'];
         $departures = array_values(array_filter($inhouse, fn ($r) => $r['checkOut'] <= $today));
-        $lists = ['arrivals' => $arrivals, 'inhouse' => $inhouse, 'departures' => $departures];
-        if ($tab === 'upcoming') {
-            $lists['upcoming'] = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED,HELD&from=' . plus_days($today, 1) . '&order=arrival&limit=100')['reservations'];
-        }
+        $upcoming = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED,HELD&from=' . plus_days($today, 1) . '&order=arrival&limit=100')['reservations'];
+        // The upcoming list is limited to the first 100 bookings and the service returns no total, so the badge shows '99+' from 100 up.
+        $upcomingBadge = count($upcoming) > 99 ? '99+' : count($upcoming);
+        $lists = ['arrivals' => $arrivals, 'inhouse' => $inhouse, 'departures' => $departures, 'upcoming' => $upcoming];
         $rows = $q !== '' ? $c->svc('booking', 'GET', '/internal/reservations?limit=50&q=' . rawurlencode($q))['reservations'] : $lists[$tab];
         $ids = array_column(array_filter($rows, fn ($r) => in_array($r['status'], ['CHECKED_IN', 'CHECKED_OUT'], true)), 'reservationId');
         $stays = [];
@@ -143,7 +167,7 @@ final class StaffSite
                 $stays[$s['reservationId']] = implode(', ', array_column($s['rooms'], 'roomNumber'));
             }
         }
-        return View::page($c, 'staff/reception', ['rows' => $rows, 'tab' => $tab, 'q' => $q, 'counts' => ['arrivals' => count($arrivals), 'inhouse' => count($inhouse), 'departures' => count($departures)], 'stays' => $stays, 'today' => $today], 'Front desk');
+        return View::page($c, 'staff/reception', ['rows' => $rows, 'tab' => $tab, 'q' => $q, 'counts' => ['arrivals' => count($arrivals), 'inhouse' => count($inhouse), 'departures' => count($departures), 'upcoming' => $upcomingBadge], 'stays' => $stays, 'today' => $today], 'Front desk');
     }
 
     public static function reservation(Ctx $c, string $id): array

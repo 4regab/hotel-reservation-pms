@@ -7,7 +7,7 @@ $isFront = in_array($role, ['reception', 'manager'], true); ?>
 
   <div class="mt-6 grid gap-6 lg:grid-cols-3">
     <div class="space-y-6 lg:col-span-2">
-      <?php include __DIR__ . '/../partials/booking_summary.php'; ?>
+      <div class="[&>section]:mt-0"><?php include __DIR__ . '/../partials/booking_summary.php'; ?></div>
       <section class="card card-pad" aria-labelledby="g-h">
         <h2 id="g-h" class="text-lg font-semibold">Guest</h2>
         <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
@@ -69,9 +69,9 @@ $isFront = in_array($role, ['reception', 'manager'], true); ?>
               <?= select_field('Photo ID shown', 'identityDocType', ['PASSPORT' => 'Passport', 'DRIVERS_LICENSE' => "Driver's license", 'NATIONAL_ID' => 'National ID', 'OTHER' => 'Other government ID'], 'NATIONAL_ID') ?>
               <p class="hint">Only the type of ID is saved. Never write down the number.</p>
               <?= checkbox_field('I checked the ID and it matches the guest', 'identityVerified', false, 'required') ?>
-              <fieldset><legend class="label">Room<?= $r['quantity'] > 1 ? 's (pick ' . e($r['quantity']) . ')' : '' ?></legend>
-                <?php if ($ready) { ?><div class="grid grid-cols-3 gap-2"><?php foreach ($ready as $i => $rm) { ?>
-                  <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-ink-300 px-2 text-sm"><input type="<?= $r['quantity'] > 1 ? 'checkbox' : 'radio' ?>" name="roomIds[]" value="<?= e($rm['roomId']) ?>" <?= $i < (int) $r['quantity'] && $r['quantity'] == 1 && $i === 0 ? 'checked' : '' ?>> <span><strong><?= e($rm['roomNumber']) ?></strong><span class="block text-xs text-ink-600"><?= e($rm['view']) ?></span></span></label>
+              <fieldset class="min-w-0"><legend class="label">Room<?= $r['quantity'] > 1 ? 's (pick ' . e($r['quantity']) . ')' : '' ?></legend>
+                <?php if ($ready) { ?><div class="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"><?php foreach ($ready as $i => $rm) { ?>
+                  <label class="flex h-full min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-ink-300 px-2 py-1.5 text-sm has-[:checked]:border-ink-900 has-[:checked]:bg-ink-50"><input type="<?= $r['quantity'] > 1 ? 'checkbox' : 'radio' ?>" name="roomIds[]" value="<?= e($rm['roomId']) ?>" <?= $i < (int) $r['quantity'] && $r['quantity'] == 1 && $i === 0 ? 'checked' : '' ?> class="shrink-0"> <span class="min-w-0 break-words"><strong><?= e($rm['roomNumber']) ?></strong><span class="block text-xs leading-snug text-ink-600"><?= e($rm['view']) ?></span></span></label>
                 <?php } ?></div><p class="hint">Leave all unticked to let the system pick.</p>
                 <?php } else { ?><p class="alert alert-warn text-sm">No ready room of this type right now. Ask housekeeping.</p><?php } ?></fieldset>
               <?php if ($early && !$approved && $role === 'manager') { echo textarea_field('Manager reason for early check-in', 'overrideReason', '', 'required maxlength="200"'); } ?>
