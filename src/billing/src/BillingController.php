@@ -40,6 +40,9 @@ final class BillingController
                 if ($res['status'] !== 'HELD' || strtotime((string) $res['holdExpiresAt']) <= $now) {
                     throw new ApiException(409, 'RESERVATION_NOT_PAYABLE', 'Only an unexpired hold can be paid for');
                 }
+                if (Db::call($this->pdo, 'usp_payment_otherHeld', ['reservation_id' => $rid])->fetchColumn() !== false) {
+                    throw new ApiException(409, 'ALREADY_PAID', 'This booking is already paid');   // paid through another page; the payment may not be confirmed yet
+                }
                 // The provider call happens with NO database transaction or lock open.
                 $co = $this->provider->createCheckout($rid, (int) $res['amountMinor'], (string) $res['currency'], 'MA Hotel stay ' . substr($rid, 0, 8));
                 Db::call($this->pdo, 'usp_checkout_createSession', [
@@ -247,7 +250,17 @@ final class BillingController
     {
         $u = $this->user($r, 'export.request');
         $b = $r->json();
-        return $this->finance->requestExport((string) ($b['from'] ?? ''), (string) ($b['to'] ?? ''), $u, $r->ip());
+        // The accounting file names bookings by the code staff use (HL...), looked up from Booking.
+        $codes = function (array $ids) use ($u): array {
+            $out = [];
+            foreach (array_chunk($ids, 80) as $chunk) {
+                foreach (Peer::ok('billing', 'booking', 'GET', '/internal/reservations?limit=200&ids=' . implode(',', $chunk), $u)['reservations'] as $res) {
+                    $out[$res['reservationId']] = $res['code'];
+                }
+            }
+            return $out;
+        };
+        return $this->finance->requestExport((string) ($b['from'] ?? ''), (string) ($b['to'] ?? ''), $u, $r->ip(), $codes);
     }
 
     public function exports(Request $r): array
@@ -259,7 +272,7 @@ final class BillingController
     public function exportDecide(Request $r, array $p, bool $approve): array
     {
         $u = $this->user($r, 'export.approve');
-        return $this->finance->decideExport($this->uuid($p['id']), $approve, $u, $r->ip());
+        return $this->finance->decideExport($this->uuid($p['id']), $approve, $u, $r->ip(), mb_substr(trim((string) ($r->json()['note'] ?? '')), 0, 200));
     }
 
     /** GET /internal/exports/{id}/download : CSV text wrapped in JSON (the portal serves the file). */

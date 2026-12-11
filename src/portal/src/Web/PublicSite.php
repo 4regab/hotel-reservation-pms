@@ -15,18 +15,17 @@ final class PublicSite
 
     public static function home(Ctx $c): array
     {
-        $types = $c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'];
-        return View::page($c, 'home', ['types' => $types, 'mainClass' => ''], '');
+        return View::page($c, 'home', ['types' => self::publicTypes($c), 'mainClass' => ''], '');
     }
 
     public static function rooms(Ctx $c): array
     {
-        return View::page($c, 'rooms', ['types' => $c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes']], 'Rooms and suites', 200);
+        return View::page($c, 'rooms', ['types' => self::publicTypes($c)], 'Rooms and suites', 200);
     }
 
     public static function room(Ctx $c, string $slug): array
     {
-        foreach ($c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'] as $t) {
+        foreach (self::publicTypes($c) as $t) {
             if ($t['slug'] === $slug) {
                 return View::page($c, 'room', ['t' => $t], $t['name'] . ' room');
             }
@@ -34,12 +33,38 @@ final class PublicSite
         return View::error($c, 404, 'Room not found', 'We could not find that room type.');
     }
 
+    /** A room type the public may see: for sale, with a real size and a photo that exists. */
+    public static function isPublicType(array $t): bool
+    {
+        $photo = \Portal\Hotel::gallery((string) $t['slug']) !== []
+            || ((string) $t['image'] !== '' && is_file(dirname(__DIR__, 2) . '/public/assets/img/' . basename((string) $t['image'])));
+        return !empty($t['active']) && (int) $t['sizeSqm'] > 0 && $photo;
+    }
+
+    /** @return list<array> public room types, cheapest first */
+    public static function publicTypes(Ctx $c): array
+    {
+        $types = array_values(array_filter($c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'], [self::class, 'isPublicType']));
+        usort($types, fn ($a, $b) => $a['nightlyMinor'] <=> $b['nightlyMinor']);
+        return $types;
+    }
+
+    private static function publicType(Ctx $c, string $roomTypeId): ?array
+    {
+        foreach (self::publicTypes($c) as $t) {
+            if ($t['roomTypeId'] === $roomTypeId) {
+                return $t;
+            }
+        }
+        return null;
+    }
+
     /** Search form and results with live prices. Dates default to the next weekend-free pair of nights. */
     public static function search(Ctx $c): array
     {
         $in = $c->q('checkIn');
         $out = $c->q('checkOut');
-        $adults = max(1, min(20, (int) ($c->q('adults', '2'))));
+        $adults = max(1, min(8, (int) ($c->q('adults', '2'))));   // the guest picker offers 1 to 8, so the page never shows a number it cannot hold
         $rooms = max(1, min(5, (int) ($c->q('rooms', '1'))));
         $res = null;
         $error = null;
@@ -49,54 +74,101 @@ final class PublicSite
                 $error = 'Choose a check-in date and a later check-out date.';
             } elseif ($in < today()) {
                 $error = 'Check-in cannot be in the past.';
+            } elseif (count(Dates::nights($in, $out)) > Dates::MAX_NIGHTS) {
+                $error = 'Stays can be up to ' . Dates::MAX_NIGHTS . ' nights. For a longer stay, please ask the front desk.';
             } else {
                 [$st, $data] = $c->svcRaw('booking', 'GET', '/internal/availability?' . http_build_query(['checkIn' => $in, 'checkOut' => $out, 'quantity' => $rooms, 'adults' => $adults]));
                 if ($st === 200) {
                     $res = $data;
+                    $res['options'] = array_values(array_filter($res['options'], [self::class, 'isPublicType']));
+                    usort($res['options'], fn ($a, $b) => $a['nightlyMinor'] <=> $b['nightlyMinor']);
                 } else {
-                    $error = (string) ($data['error']['message'] ?? 'We could not check availability just now. Please try again.');
+                    $error = 'We could not check availability just now. Please try again.';
                 }
             }
         }
-        $form = ['checkIn' => $in !== '' ? $in : plus_days(today(), 1), 'checkOut' => $out !== '' ? $out : plus_days(today(), 3), 'adults' => $adults, 'rooms' => $rooms];
-        return View::page($c, 'search', ['form' => $form, 'res' => $res, 'error' => $error, 'searched' => $searched], 'Find a room', $error ? 422 : 200);
+        // Bad or missing dates never reach the date pickers: they get the default stay instead.
+        $okIn = Dates::isDate($in) && $in >= today();
+        $okOut = $okIn && Dates::isDate($out) && $out > $in;
+        $form = ['checkIn' => $okIn ? $in : plus_days(today(), 1), 'checkOut' => $okOut ? $out : plus_days($okIn ? $in : today(), $okIn ? 1 : 3), 'adults' => $adults, 'rooms' => $rooms];
+        return View::page($c, 'search', ['form' => $form, 'res' => $res, 'error' => $error, 'searched' => $searched, 'focus' => preg_match('/^[a-z0-9-]{1,40}$/', $c->q('room')) ? $c->q('room') : ''], 'Find a room', $error ? 422 : 200);
     }
 
+    /** GET /availability/sold-out: the next 60 nights with no free room, as JSON, so the date picker can cross them out. Nothing private in it. */
+    public static function soldOut(Ctx $c): array
+    {
+        try {
+            $d = $c->svcAsPortal('booking', 'GET', '/internal/availability/sold-out?' . http_build_query(['from' => today(), 'days' => 60]));
+        } catch (\Throwable) {
+            $d = ['nights' => []];   // the calendar works without it
+        }
+        return [200, json_encode(['nights' => array_values($d['nights'] ?? [])]), ['Content-Type' => 'application/json', 'Cache-Control' => 'private, max-age=60']];
+    }
     // ---- booking flow -------------------------------------------------------------------------------------
 
-    /** POST /book: a room was chosen on the results page. Needs a guest account. */
+    /**
+     * POST /book: a room was chosen on the results page. It only turns the choice into a plain address and sends the browser
+     * there (post, redirect, get). That way "Back" and reload on the details page never ask to send a form again, and a guest
+     * who must sign in first comes back to the same page.
+     */
     public static function bookStart(Ctx $c): array
     {
         $c->checkCsrf();
-        $stay = ['checkIn' => $c->post('checkIn'), 'checkOut' => $c->post('checkOut'), 'adults' => $c->post('adults', '1'), 'rooms' => $c->post('rooms', '1')];
-        $back = '/search?' . http_build_query($stay);
+        return View::redirect('/book/details?' . http_build_query([
+            'quote' => $c->post('quoteId'), 'type' => $c->post('roomTypeId'), 'checkIn' => $c->post('checkIn'), 'checkOut' => $c->post('checkOut'),
+            'adults' => $c->post('adults', '1'), 'rooms' => $c->post('rooms', '1'), 'total' => $c->post('totalMinor'),
+        ]));
+    }
+
+    /** Old links and bookmarks to the form addresses go to the search page. */
+    public static function bookBack(Ctx $c): array
+    {
+        return View::redirect('/search');
+    }
+
+    /** GET /book/details: "Your details". Needs a guest account; anyone else is sent to sign in first (and back here). */
+    public static function bookDetails(Ctx $c): array
+    {
         $u = $c->user();
-        if ($u === null) {
-            return View::redirect('/login?next=' . rawurlencode($back));
-        }
-        if ($u['role'] !== 'guest') {
+        if ($u !== null && $u['role'] !== 'guest') {
             $c->flash('error', 'Staff book guests from the Walk-in page.');
             return View::redirect('/staff');
         }
-        $quote = $c->post('quoteId');
-        $type = $c->post('roomTypeId');
-        $info = null;
-        foreach ($c->svcAsPortal('booking', 'GET', '/internal/room-types')['roomTypes'] as $t) {
-            if ($t['roomTypeId'] === $type) {
-                $info = $t;
+        $c->require('guest');
+        $in = $c->q('checkIn');
+        $out = $c->q('checkOut');
+        $rooms = (int) $c->q('rooms', '1');
+        $stay = ['checkIn' => $in, 'checkOut' => $out, 'adults' => (string) max(1, (int) $c->q('adults', '1')), 'rooms' => (string) $rooms];
+        $info = self::publicType($c, $c->q('type'));
+        if ($info === null || $c->q('quote') === '' || !Dates::isDate($in) || !Dates::isDate($out) || $out <= $in || $in < today() || $rooms < 1 || $rooms > 5) {
+            $c->flash('error', 'Please pick a room again.');
+            return View::redirect('/search');
+        }
+        // Back from the payment page lands here again. If this guest already holds this exact stay, go on to pay instead of holding it twice.
+        foreach ($c->svc('booking', 'GET', '/internal/reservations?status=HELD&limit=20')['reservations'] as $h) {
+            if ($h['roomTypeId'] === $info['roomTypeId'] && $h['checkIn'] === $in && $h['checkOut'] === $out && $h['quantity'] === $rooms && strtotime((string) $h['holdExpiresAt']) > time()) {
+                return View::redirect('/book/pay/' . $h['reservationId']);
             }
         }
-        if ($info === null || $quote === '') {
-            $c->flash('error', 'Please pick a room again.');
-            return View::redirect($back);
-        }
-        $nights = \Portal\Fmt::nights($stay['checkIn'], $stay['checkOut']);
-        return View::page($c, 'book_details', [
-            't' => $info, 'stay' => $stay, 'quote' => $quote, 'nights' => $nights, 'total' => (int) $c->post('totalMinor'), 'idem' => Uuid::v4(), 'back' => $back, 'account' => $c->account(), 'errors' => [],
-        ], 'Your details');
+        return self::detailsPage($c, $info, $stay, $c->q('quote'), (int) $c->q('total'), [], [], null, 200);
     }
 
-    /** POST /book/hold: create the 10-minute hold, then go to the payment page. */
+    /** @param array<string,string> $values what the guest typed @param array<string,string> $errors field => message */
+    private static function detailsPage(Ctx $c, array $info, array $stay, string $quote, int $total, array $values, array $errors, ?string $formError, int $status): array
+    {
+        $nights = \Portal\Fmt::nights($stay['checkIn'], $stay['checkOut']);
+        if ($total <= 0) {
+            $total = (int) $info['nightlyMinor'] * (int) $stay['rooms'] * $nights;   // display only; the saved quote sets the real price
+        }
+        $first = min($total, (int) $info['nightlyMinor'] * (int) $stay['rooms']);
+        return View::page($c, 'book_details', [
+            't' => $info, 'stay' => $stay, 'quote' => $quote, 'nights' => $nights, 'total' => $total, 'idem' => Uuid::v4(),
+            'back' => '/search?' . http_build_query($stay), 'account' => $c->account(), 'values' => $values, 'errors' => $errors, 'formError' => $formError,
+            'terms' => cancel_terms($stay['checkIn'], (int) $info['freeCancelHours'], $first),
+        ], 'Your details', $status);
+    }
+
+    /** POST /book/hold: create the 10-minute hold, then go to the payment page. A mistake in the form shows the form again with what was typed. */
     public static function bookHold(Ctx $c): array
     {
         $c->checkCsrf();
@@ -106,29 +178,60 @@ final class PublicSite
         $adults = (int) $c->post('adults', '1');
         $stay = ['checkIn' => $c->post('checkIn'), 'checkOut' => $c->post('checkOut'), 'adults' => (string) $adults, 'rooms' => $c->post('rooms', '1')];
         $back = '/search?' . http_build_query($stay);
+        $quote = $c->post('quoteId');
+        $info = self::publicType($c, $c->post('roomTypeId'));
+        $rooms = (int) $stay['rooms'];
+        if ($info === null || $quote === '' || !Dates::isDate($stay['checkIn']) || !Dates::isDate($stay['checkOut']) || $stay['checkOut'] <= $stay['checkIn'] || $rooms < 1 || $rooms > 5) {
+            $c->flash('error', 'Please pick a room again.');
+            return View::redirect($back);
+        }
+        $total = (int) $c->post('totalMinor');
+        $values = ['fullName' => $name, 'phone' => $phone, 'adults' => (string) $adults, 'specialRequests' => $c->post('specialRequests')];
+        $max = (int) $info['maxGuests'] * $rooms;
+        $errors = [];
+        if ($name === '' || mb_strlen($name) > 120) {
+            $errors['fullName'] = 'Enter your full name.';
+        }
+        if (!Accounts::phoneOk($phone) || strlen($phone) > 40) {
+            $errors['phone'] = 'Enter a mobile number like 0917 123 4567.';
+        }
+        if ($adults < 1 || $adults > $max) {
+            $errors['adults'] = 'Choose from 1 to ' . $max . ' guests.';
+        }
+        if (!cancel_window($stay['checkIn'], (int) $info['freeCancelHours'])['free'] && !$c->postFlag('ackNonRefundable')) {
+            $errors['ackNonRefundable'] = 'Tick the box to show you understand this booking cannot be refunded.';
+        }
+        if ($errors) {
+            return self::detailsPage($c, $info, $stay, $quote, $total, $values, $errors, null, 422);
+        }
+        $idem = $c->post('idem');
+        if (!Uuid::isValid($idem)) {
+            $c->flash('error', 'This form is out of date. Please pick the room again.');
+            return View::redirect($back);
+        }
         try {
             $c->accounts->updateProfile($u['accountId'], $name, $phone, (bool) ($c->account()['marketing_consent'] ?? 0), $c->req->ip());
             $a = $c->account();
             $body = [
-                'quoteId' => $c->post('quoteId'), 'roomTypeId' => $c->post('roomTypeId'), 'checkIn' => $stay['checkIn'], 'checkOut' => $stay['checkOut'], 'quantity' => (int) $stay['rooms'],
-                'adults' => $adults, 'specialRequests' => $c->post('specialRequests') ?: null,
+                'quoteId' => $quote, 'roomTypeId' => $info['roomTypeId'], 'checkIn' => $stay['checkIn'], 'checkOut' => $stay['checkOut'], 'quantity' => $rooms,
+                'adults' => $adults, 'specialRequests' => $values['specialRequests'] ?: null,
                 'guest' => ['fullName' => $name, 'email' => $a['email'], 'phone' => $phone],
             ];
-            $idem = $c->post('idem');
-            if (!Uuid::isValid($idem)) {
-                throw new ApiException(422, 'INVALID_REQUEST', 'This form is out of date. Please pick the room again.');
-            }
             $r = $c->svc('booking', 'POST', '/internal/reservations', $body, 'web-' . $idem);
             return View::redirect('/book/pay/' . $r['reservationId']);
         } catch (ApiException $e) {
             if ($e->status === 401) {
                 throw $e;
             }
-            $c->flash('error', Ctx::friendly($e));
-            return View::redirect($back);
+            if ($e->status === 409 || in_array($e->errorCode, ['INVALID_QUOTE', 'QUOTE_MISMATCH', 'UNKNOWN_ROOM_TYPE', 'INVENTORY_CONFLICT', 'INSUFFICIENT_STOCK'], true)) {
+                $c->flash('error', in_array($e->errorCode, ['INVENTORY_CONFLICT', 'INSUFFICIENT_STOCK'], true) || $e->status === 409
+                    ? 'Sorry, that room was just taken for those dates. Here is what is still free.'
+                    : 'That price expired. Here are fresh prices for the same dates.');
+                return View::redirect($back);
+            }
+            return self::detailsPage($c, $info, $stay, $quote, $total, $values, [], Ctx::friendly($e), $e->status >= 500 ? $e->status : 422);
         }
     }
-
     public static function pay(Ctx $c, string $id): array
     {
         $c->require('guest');
@@ -136,7 +239,9 @@ final class PublicSite
         if (in_array($r['status'], ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'], true)) {
             return View::redirect('/book/confirmation/' . $id);
         }
-        return View::page($c, 'book_pay', ['r' => $r, 'secondsLeft' => max(0, strtotime((string) $r['holdExpiresAt']) - time())], 'Pay to confirm');
+        $left = max(0, strtotime((string) $r['holdExpiresAt']) - time());
+        $live = $r['status'] === 'HELD' && $left > 0;
+        return View::page($c, 'book_pay', ['r' => $r, 'secondsLeft' => $left], $live ? 'Pay to confirm' : 'Your hold ended');
     }
 
     /** POST /book/pay/{id}: start the hosted checkout for the saved price and send the guest there. */
@@ -186,10 +291,10 @@ final class PublicSite
     {
         [$s, $r] = self::mockSessionFor($c, $sessionId);
         if ($s === null) {
-            return View::error($c, 404, 'Payment session ended', 'This test payment session is no longer open. Go back to your booking to start again.');
+            return self::sessionEnded($c);
         }
         if ($c->q('cancel') === '1') {
-            $c->flash('error', 'You cancelled the payment. Your room is still held until the timer runs out.');
+            $c->flash('info', 'You cancelled the payment. Your room is still held until the timer runs out.');
             return View::redirect('/book/pay/' . $r['reservationId']);
         }
         $method = in_array($c->q('method'), ['card', 'gcash', 'paymaya'], true) ? $c->q('method') : 'card';
@@ -201,7 +306,7 @@ final class PublicSite
         $c->checkCsrf();
         [$s, $r] = self::mockSessionFor($c, $sessionId);
         if ($s === null) {
-            return View::error($c, 404, 'Payment session ended', 'This test payment session is no longer open. Go back to your booking to start again.');
+            return self::sessionEnded($c);
         }
         $rid = (string) $r['reservationId'];
         $method = $c->post('method');
@@ -223,6 +328,22 @@ final class PublicSite
         }
         $c->flash('error', $status === 200 ? $d['message'] . ' Your room is still held until the timer runs out.' : (string) ($d['error']['message'] ?? 'The test payment did not go through. Please try again.'));
         return View::redirect('/book/pay/' . $rid);
+    }
+
+    /**
+     * The payment session is closed (paid, expired or replaced). A guest who comes back to it, for example with the Back button after
+     * paying, goes on to their booking instead of a dead end. The booking is looked up as the guest, so other people's bookings stay hidden.
+     */
+    private static function sessionEnded(Ctx $c): array
+    {
+        $rid = $c->q('reservation');
+        if (Uuid::isValid($rid)) {
+            [$st, $r] = $c->svcRaw('booking', 'GET', '/internal/reservations/' . $rid);
+            if ($st === 200) {
+                return View::redirect(in_array($r['status'], ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'], true) ? '/book/confirmation/' . $rid : '/book/pay/' . $rid);
+            }
+        }
+        return View::error($c, 404, 'Payment session ended', 'This test payment session is no longer open. Go to My bookings to see where your booking stands.');
     }
 
     /** @return array{0:?array,1:?array} the pending session and the guest's own reservation, or nulls */
@@ -253,7 +374,9 @@ final class PublicSite
         if ($c->user() !== null) {
             return View::redirect(self::home4($c->role()));
         }
-        return View::page($c, 'login', ['next' => $c->q('next'), 'email' => '', 'error' => null, 'otpNeeded' => false], 'Sign in');
+        $c->auth->clearPending();   // opening the sign-in page again starts a staff sign-in over
+        $next = $c->q('next');
+        return View::page($c, 'login', ['next' => $next, 'email' => '', 'error' => null, 'otpNeeded' => false, 'context' => self::bookingContext($c, $next)], 'Sign in');
     }
 
     public static function loginPost(Ctx $c): array
@@ -261,14 +384,21 @@ final class PublicSite
         $c->checkCsrf();
         $email = strtolower($c->post('email'));
         $next = $c->post('next');
+        $codeStep = $c->post('step') === 'code';   // staff step two: only the 6-digit code, the password was accepted a moment ago
         try {
             $c->auth->throttle($c->req->ip());
-            [, $d] = $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip());
+            [, $d] = $codeStep
+                ? $c->auth->attemptPending($c->post('otp'), $c->req->ip())
+                : $c->auth->attempt($email, (string) ($_POST['password'] ?? ''), $c->post('otp'), $c->req->ip());
             $safe = self::safeNext($next);
             return View::redirect($safe ?? self::home4($d['role']));
         } catch (ApiException $e) {
             $status = $e->errorCode === 'RATE_LIMITED' || $e->errorCode === 'ACCOUNT_LOCKED' ? 429 : 401;
-            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $e->getMessage(), 'otpNeeded' => $e->errorCode === 'OTP_REQUIRED'], 'Sign in', $status);
+            $otpNeeded = $e->errorCode === 'OTP_REQUIRED' || ($codeStep && $c->auth->hasPending());
+            // Guests never see the word "code": it only matters to staff, who typed one. Asking for the code is a next step, not an error.
+            $msg = $e->errorCode === 'OTP_REQUIRED' ? null
+                : ($e->errorCode === 'INVALID_CREDENTIALS' && $c->post('otp') === '' ? "That email and password don't match. Try again or reset your password." : $e->getMessage());
+            return View::page($c, 'login', ['next' => $next, 'email' => $email, 'error' => $msg, 'otpNeeded' => $otpNeeded, 'context' => self::bookingContext($c, $next)], 'Sign in', $e->errorCode === 'OTP_REQUIRED' ? 200 : $status);
         }
     }
 
@@ -281,29 +411,72 @@ final class PublicSite
 
     public static function register(Ctx $c): array
     {
-        return View::page($c, 'register', ['v' => ['fullName' => '', 'email' => '', 'phone' => ''], 'error' => null, 'next' => $c->q('next')], 'Create your account');
+        if ($c->user() !== null) {
+            return View::redirect(self::home4($c->role()));
+        }
+        $next = $c->q('next');
+        return View::page($c, 'register', ['v' => ['fullName' => '', 'email' => '', 'phone' => ''], 'error' => null, 'errors' => [], 'next' => $next, 'context' => self::bookingContext($c, $next)], 'Create your account');
     }
 
     public static function registerPost(Ctx $c): array
     {
         $c->checkCsrf();
+        $next = $c->post('next');
         $v = ['fullName' => $c->post('fullName'), 'email' => strtolower($c->post('email')), 'phone' => $c->post('phone')];
+        $page = fn (array $errors, ?string $banner, int $status) => View::page($c, 'register', ['v' => $v, 'error' => $banner, 'errors' => $errors, 'next' => $next, 'context' => self::bookingContext($c, $next)], 'Create your account', $status);
+        $pw = (string) ($_POST['password'] ?? '');
+        $errors = [];
+        if ($v['fullName'] === '' || mb_strlen($v['fullName']) > 120) {
+            $errors['fullName'] = 'Enter your full name.';
+        }
+        if (!filter_var($v['email'], FILTER_VALIDATE_EMAIL) || strlen($v['email']) > 160) {
+            $errors['email'] = 'Enter a valid email address, like name@example.com.';
+        }
+        if (!Accounts::phoneOk($v['phone']) || strlen($v['phone']) > 40) {
+            $errors['phone'] = 'Enter a mobile number like 0917 123 4567.';
+        }
         try {
-            if (($_POST['password'] ?? '') !== ($_POST['password2'] ?? '')) {
-                throw new ApiException(422, 'INVALID_REQUEST', 'The two passwords do not match.');
-            }
-            if (!$c->postFlag('terms')) {
-                throw new ApiException(422, 'INVALID_REQUEST', 'Please accept the privacy notice to continue.');
-            }
-            $c->accounts->register($v + ['password' => (string) ($_POST['password'] ?? ''), 'marketingConsent' => $c->postFlag('marketing')], $c->req->ip());
-            $c->auth->attempt($v['email'], (string) $_POST['password'], '', $c->req->ip());
-            $c->flash('ok', 'Welcome to MA Hotel. Your account is ready.');
-            return View::redirect(self::safeNext($c->post('next')) ?? '/account');
+            Accounts::checkPassword($pw, $v['email']);
         } catch (ApiException $e) {
-            return View::page($c, 'register', ['v' => $v, 'error' => Ctx::friendly($e), 'next' => $c->post('next')], 'Create your account', $e->status === 409 ? 409 : 422);
+            $errors['password'] = $e->getMessage();
+        }
+        if ($pw !== (string) ($_POST['password2'] ?? '')) {
+            $errors['password2'] = 'The two passwords do not match.';
+        }
+        if (!$c->postFlag('terms')) {
+            $errors['terms'] = 'Please read the privacy notice and tick the box to continue.';
+        }
+        if ($errors) {
+            return $page($errors, null, 422);
+        }
+        try {
+            $c->accounts->register($v + ['password' => $pw, 'marketingConsent' => $c->postFlag('marketing')], $c->req->ip());
+            $c->auth->attempt($v['email'], $pw, '', $c->req->ip());
+            $c->flash('ok', 'Welcome to MA Hotel. Your account is ready.');
+            return View::redirect(self::safeNext($next) ?? '/account');
+        } catch (ApiException $e) {
+            if ($e->errorCode === 'EMAIL_TAKEN') {
+                return $page(['email' => 'An account with this email already exists. Sign in or reset your password.'], null, 409);
+            }
+            return $page([], Ctx::friendly($e), 422);
         }
     }
 
+    /** If sign-in or sign-up was asked for in the middle of a booking, the room the guest chose, so the page can say why they are here. */
+    private static function bookingContext(Ctx $c, string $next): ?array
+    {
+        if (!str_starts_with($next, '/book/details?')) {
+            return null;
+        }
+        parse_str((string) substr($next, strlen('/book/details?')), $q);
+        $in = (string) ($q['checkIn'] ?? '');
+        $out = (string) ($q['checkOut'] ?? '');
+        if (!Dates::isDate($in) || !Dates::isDate($out) || $out <= $in) {
+            return null;
+        }
+        $t = self::publicType($c, (string) ($q['type'] ?? ''));
+        return $t === null ? null : ['t' => $t, 'checkIn' => $in, 'checkOut' => $out, 'rooms' => max(1, (int) ($q['rooms'] ?? 1)), 'total' => (int) ($q['total'] ?? 0), 'nights' => \Portal\Fmt::nights($in, $out)];
+    }
     public static function forgot(Ctx $c): array
     {
         return View::page($c, 'forgot', ['sent' => false, 'error' => null], 'Reset your password');
@@ -340,6 +513,29 @@ final class PublicSite
         } catch (ApiException $e) {
             return View::page($c, 'reset', ['token' => $token, 'valid' => $e->status !== 410, 'error' => Ctx::friendly($e), 'done' => false], 'Choose a new password', $e->status);
         }
+    }
+
+    // ---- notice and unknown addresses ----------------------------------------------------------------------
+
+    /** The privacy notice, readable by anyone before they sign up. */
+    public static function privacyNotice(Ctx $c): array
+    {
+        return View::page($c, 'privacy_notice', [], 'How MA Hotel uses your data');
+    }
+
+    /** Any other address on the site: a friendly page with a way forward. The JSON API paths keep their JSON answer. */
+    public static function notFound(Ctx $c, string ...$parts): array
+    {
+        $path = $c->req->path;
+        if (str_starts_with($path, '/v1/') || str_starts_with($path, '/internal/')) {
+            return [404, ['error' => ['code' => 'NOT_FOUND', 'message' => 'NOT_FOUND']], []];
+        }
+        try {
+            $types = self::publicTypes($c);
+        } catch (\Throwable) {
+            $types = [];   // the page still works without the room cards
+        }
+        return View::page($c, 'error', ['heading' => 'Page not found', 'message' => 'That page moved or never existed. Try a search, or pick a room below.', 'status' => 404, 'types' => $types], 'Page not found', 404);
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------

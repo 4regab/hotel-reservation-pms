@@ -121,7 +121,7 @@ final class RoomController
         if (!Uuid::isValid($p['id']) || !is_string($to) || !in_array($to, RoomRules::STATUSES, true) || !is_int($expected)) {
             throw new ApiException(422, 'INVALID_REQUEST', 'status (one of ' . implode(', ', RoomRules::STATUSES) . ') and integer expectedVersion are required');
         }
-        return Tx::run($this->pdo, function () use ($p, $to, $expected, $u, $r): array {
+        return Tx::run($this->pdo, function () use ($p, $to, $expected, $u, $r, $b): array {
             $room = Db::call($this->pdo, 'usp_roomops_lockRoom', ['room_id' => $p['id']])->fetch() ?: throw new ApiException(404, 'NOT_FOUND');
             if ((int) $room['version'] !== $expected) {
                 throw new ApiException(409, 'STALE_VERSION', 'The room changed; reload and retry', ['currentVersion' => (int) $room['version']]);
@@ -129,9 +129,10 @@ final class RoomController
             if (!RoomRules::canSetManually($room['readiness'], $to)) {
                 throw new ApiException(409, 'INVALID_TRANSITION', "Room cannot go from {$room['readiness']} to {$to}");
             }
-            Db::call($this->pdo, 'usp_roomops_setRoomStatus', ['room_id' => $p['id'], 'readiness' => $to, 'assignee' => $u['accountId']]);
+            Db::call($this->pdo, 'usp_roomops_setRoomStatus', ['room_id' => $p['id'], 'readiness' => $to, 'assignee' => $u['accountId'], 'task_id' => Uuid::v4()]);
             if ($to === 'OUT_OF_SERVICE' || $room['readiness'] === 'OUT_OF_SERVICE') {
-                Audit::record($this->pdo, $u, 'room.status', 'room', $p['id'], ['room' => $room['room_number'], 'from' => $room['readiness'], 'to' => $to], $r->ip());
+                $why = is_string($b['reason'] ?? null) ? mb_substr(trim($b['reason']), 0, 120) : '';   // why a room was taken out of service
+                Audit::record($this->pdo, $u, 'room.status', 'room', $p['id'], ['room' => $room['room_number'], 'from' => $room['readiness'], 'to' => $to] + ($why !== '' ? ['reason' => $why] : []), $r->ip());
             }
             return [200, ['roomId' => $p['id'], 'roomNumber' => $room['room_number'], 'readiness' => $to, 'version' => $expected + 1]];
         });
@@ -163,7 +164,7 @@ final class RoomController
             if ($t['status'] !== 'CLEANED') {
                 throw new ApiException(409, 'INVALID_TRANSITION', 'The cleaner must mark the room clean before inspection');
             }
-            if ($t['assignee'] === $u['accountId'] && $u['role'] !== 'manager') {
+            if ($t['assignee'] === $u['accountId']) {   // managers too: nobody inspects their own cleaning
                 throw new ApiException(403, 'SELF_INSPECTION', 'A room is inspected by someone other than the person who cleaned it');
             }
             Db::call($this->pdo, 'usp_roomops_inspectTask', ['task_id' => $p['id'], 'room_id' => $t['room_id'], 'inspected_by' => $u['accountId']]);

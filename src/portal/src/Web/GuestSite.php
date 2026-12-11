@@ -5,6 +5,7 @@ namespace Portal\Web;
 
 use Lib\ApiException;
 use Lib\Dates;
+use Portal\Accounts;
 
 /** Guest account pages: bookings, cancellation, receipts, confirmation print/download, profile and privacy requests. */
 final class GuestSite
@@ -17,7 +18,13 @@ final class GuestSite
         $upcoming = array_values(array_filter($all, fn ($r) => in_array($r['status'], ['HELD', 'CONFIRMED', 'CHECKED_IN'], true) && $r['checkOut'] >= $today && !($r['status'] === 'HELD' && strtotime($r['holdExpiresAt']) <= time())));
         usort($upcoming, fn ($a, $b) => strcmp($a['checkIn'], $b['checkIn']));
         $past = array_values(array_filter($all, fn ($r) => !in_array($r, $upcoming, true)));
-        return View::page($c, 'account', ['upcoming' => $upcoming, 'past' => $past, 'name' => (string) ($c->account()['full_name'] ?? '')], 'My bookings');
+        usort($past, fn ($a, $b) => strcmp($b['checkIn'], $a['checkIn']));   // newest stay first
+        try {
+            $types = PublicSite::publicTypes($c);
+        } catch (\Throwable) {
+            $types = [];   // the empty page still works without a price
+        }
+        return View::page($c, 'account', ['upcoming' => $upcoming, 'past' => $past, 'name' => (string) ($c->account()['full_name'] ?? ''), 'from' => $types ? (int) min(array_column($types, 'nightlyMinor')) : 0], 'My bookings');
     }
 
     public static function booking(Ctx $c, string $id): array
@@ -43,8 +50,27 @@ final class GuestSite
     {
         $c->require('guest');
         return $c->act(function () use ($c, $id): void {
-            $c->svc('booking', 'POST', '/internal/reservations/' . $id . '/cancel', []);
-        }, 'Your booking was cancelled. Any refund is on its way to your original payment method.', '/account/bookings/' . $id);
+            $before = $c->svc('booking', 'GET', '/internal/reservations/' . $id);
+            $res = $c->svc('booking', 'POST', '/internal/reservations/' . $id . '/cancel', []);
+            $c->flash('info', self::cancelMessage($before, (int) ($res['penaltyMinor'] ?? 0)));
+        }, '', '/account/bookings/' . $id);
+    }
+
+    /** What happened to the money, in plain words, using the penalty Booking actually applied. */
+    private static function cancelMessage(array $r, int $penalty): string
+    {
+        if ($r['status'] === 'HELD') {
+            return 'Hold released. Nothing was charged.';
+        }
+        if ($r['guarantee'] !== 'PAID') {
+            return $penalty > 0 ? 'Booking cancelled. The first night (' . peso($penalty) . ') is due under our cancellation terms.' : 'Booking cancelled. Nothing was charged.';
+        }
+        $refund = max(0, (int) $r['amountMinor'] - $penalty);
+        if ($refund === 0) {
+            return 'Booking cancelled. The first night (' . peso($penalty) . ') is kept, so there is no refund.';
+        }
+        return 'Booking cancelled. We are refunding ' . peso($refund) . ' to your original payment method. Banks usually take 5 to 10 business days.'
+            . ($penalty > 0 ? ' The first night (' . peso($penalty) . ') is kept.' : '');
     }
 
     /** Printable page, or a self-contained HTML file when ?download=1. */
@@ -64,6 +90,28 @@ final class GuestSite
         return View::page($c, 'doc_confirmation', ['r' => $r, 'inlineCss' => ''], 'Confirmation ' . $r['code'], 200, 'layout_doc');
     }
 
+    /** A calendar file (.ics) for a confirmed stay: check-in at 2:00 PM, check-out at 12:00 noon, Manila time. Times are written in UTC so no time zone block is needed. */
+    public static function calendar(Ctx $c, string $id): array
+    {
+        $c->require('guest');
+        $r = $c->svc('booking', 'GET', '/internal/reservations/' . $id);
+        if (!in_array($r['status'], ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'], true)) {
+            $c->flash('error', 'Only confirmed bookings can be added to a calendar.');
+            return View::redirect('/account/bookings/' . $id);
+        }
+        $utc = fn (string $ymd, string $time): string => (new \DateTimeImmutable($ymd . ' ' . $time, new \DateTimeZone('Asia/Manila')))->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\THis\Z');
+        $esc = fn (string $s): string => str_replace(["\\", ';', ',', "\n"], ["\\\\", '\;', '\,', '\n'], $s);
+        $lines = [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MA Hotel//Booking//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+            'UID:' . $r['reservationId'] . '@mahotel.example', 'DTSTAMP:' . gmdate('Ymd\THis\Z'),
+            'DTSTART:' . $utc($r['checkIn'], '14:00'), 'DTEND:' . $utc($r['checkOut'], '12:00'),
+            'SUMMARY:' . $esc('Stay at MA Hotel (' . $r['roomTypeName'] . ')'),
+            'LOCATION:' . $esc('MA Hotel, ' . \Portal\Hotel::address()),
+            'DESCRIPTION:' . $esc('Booking code ' . $r['code'] . '. Check-in from ' . \Portal\Hotel::CHECK_IN . ', check-out by ' . \Portal\Hotel::CHECK_OUT . '. Bring a valid photo ID. Front desk: ' . \Portal\Hotel::PHONE . '.'),
+            'END:VEVENT', 'END:VCALENDAR',
+        ];
+        return View::download(implode("\r\n", $lines) . "\r\n", 'MA-Hotel-' . $r['code'] . '.ics', 'text/calendar; charset=utf-8');
+    }
     public static function receipt(Ctx $c, string $id): array
     {
         $c->require('guest');
@@ -81,20 +129,61 @@ final class GuestSite
     public static function profilePost(Ctx $c): array
     {
         $u = $c->require();
-        return $c->act(function () use ($c, $u): void {
-            $c->accounts->updateProfile($u['accountId'], $c->post('fullName'), $c->post('phone'), $c->postFlag('marketing'), $c->req->ip());
-        }, 'Profile saved.', '/account/profile');
+        $name = $c->post('fullName');
+        $phone = $c->post('phone');
+        $errors = [];
+        if ($name === '' || mb_strlen($name) > 120) {
+            $errors['fullName'] = 'Enter your full name.';
+        }
+        if (!Accounts::phoneOk($phone) || strlen($phone) > 40) {
+            $errors['phone'] = 'Enter a mobile number like 0917 123 4567.';
+        }
+        try {
+            $c->checkCsrf();
+            if (!$errors) {
+                $c->accounts->updateProfile($u['accountId'], $name, $phone, $c->postFlag('marketing'), $c->req->ip());
+                $c->flash('ok', 'Profile saved.');
+                return View::redirect('/account/profile');
+            }
+        } catch (ApiException $e) {
+            if ($e->status === 401) {
+                throw $e;
+            }
+            $errors['form'] = Ctx::friendly($e);
+        }
+        return self::profilePage($c, ['profile' => $errors], ['full_name' => $name, 'phone' => $phone, 'marketing_consent' => $c->postFlag('marketing') ? 1 : 0], 422);
     }
 
     public static function passwordPost(Ctx $c): array
     {
         $u = $c->require();
-        return $c->act(function () use ($c, $u): void {
+        $errors = [];
+        try {
+            $c->checkCsrf();
             if (($_POST['new'] ?? '') !== ($_POST['new2'] ?? '')) {
-                throw new ApiException(422, 'INVALID_REQUEST', 'The two new passwords do not match.');
+                $errors['new2'] = 'The two new passwords do not match.';
             }
-            $c->accounts->changePassword($u['accountId'], (string) ($_POST['current'] ?? ''), (string) ($_POST['new'] ?? ''), $c->req->ip());
-        }, 'Password changed.', '/account/profile');
+            if (mb_strlen((string) ($_POST['new'] ?? '')) < Accounts::MIN_PASSWORD) {
+                $errors['new'] = 'Use a password of at least ' . Accounts::MIN_PASSWORD . ' characters.';
+            }
+            if (!$errors) {
+                $c->accounts->changePassword($u['accountId'], (string) ($_POST['current'] ?? ''), (string) ($_POST['new'] ?? ''), $c->req->ip());
+                $c->flash('ok', 'Password changed.');
+                return View::redirect('/account/profile');
+            }
+        } catch (ApiException $e) {
+            if ($e->status === 401) {
+                throw $e;
+            }
+            $errors[$e->errorCode === 'WRONG_PASSWORD' ? 'current' : ($e->errorCode === 'WEAK_PASSWORD' ? 'new' : 'passwordForm')] = Ctx::friendly($e);
+        }
+        return self::profilePage($c, ['password' => $errors], [], 422);
+    }
+
+    /** @param array<string,array<string,string>> $errors 'profile' and 'password' lists, each field => message @param array $typed what was typed in the contact form */
+    private static function profilePage(Ctx $c, array $errors, array $typed, int $status): array
+    {
+        return View::page($c, 'profile', ['a' => $typed + (array) $c->account(), 'errors' => $errors], 'My profile', $status);
     }
 
     public static function privacy(Ctx $c): array
@@ -108,6 +197,15 @@ final class GuestSite
         $u = $c->require('guest');
         return $c->act(function () use ($c, $u): void {
             $type = $c->post('type');
+            if ($type === 'DELETION') {
+                // Deleting the account while a stay is still ahead would strand the booking. Say so, with the booking to deal with first.
+                $today = today();
+                foreach ($c->svc('booking', 'GET', '/internal/reservations?status=HELD,CONFIRMED,CHECKED_IN&limit=100')['reservations'] as $r) {
+                    if ($r['checkOut'] >= $today && !($r['status'] === 'HELD' && strtotime((string) $r['holdExpiresAt']) <= time())) {
+                        throw new ApiException(409, 'ACTIVE_BOOKING', 'You still have a booking (' . $r['code'] . ', ' . d($r['checkIn']) . '). Cancel it or finish your stay first, then ask again.');
+                    }
+                }
+            }
             $c->privacy->file($u['accountId'], $type, $c->post('details'), $type === 'CORRECTION' ? ['fullName' => $c->post('fullName'), 'email' => $c->post('email'), 'phone' => $c->post('phone')] : null, $c->req->ip());
         }, 'Request received. The privacy lead will answer within 30 days.', '/account/privacy');
     }

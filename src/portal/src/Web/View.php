@@ -15,7 +15,7 @@ final class View
     {
         $vars += ['c' => $c, 'title' => $title];
         $content = self::capture($template, $vars);
-        $html = self::capture($layout, ['c' => $c, 'title' => $title, 'content' => $content, 'flash' => $c->takeFlash(), 'description' => $vars['description'] ?? '', 'mainClass' => $vars['mainClass'] ?? '']);
+        $html = self::capture($layout, ['c' => $c, 'title' => $title, 'content' => $content, 'flash' => $c->takeFlash(), 'description' => $vars['description'] ?? '', 'mainClass' => $vars['mainClass'] ?? '', 'inlineCss' => $vars['inlineCss'] ?? '']);
         return [$status, $html, self::headers()];
     }
 

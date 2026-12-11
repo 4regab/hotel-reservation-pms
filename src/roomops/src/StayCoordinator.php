@@ -66,6 +66,10 @@ final class StayCoordinator
                 if ($room['readiness'] !== 'READY') {
                     throw new ApiException(409, 'ROOM_NOT_READY', "Room {$room['room_number']} is {$room['readiness']}");
                 }
+                // A guest leaving today still holds the room until check-out, so dates alone are not enough.
+                if (Db::call($this->pdo, 'usp_roomops_roomHasGuest', ['room_id' => $roomId])->fetch() !== false) {
+                    throw new ApiException(409, 'ROOM_OCCUPIED', "Room {$room['room_number']} still has a guest in it");
+                }
                 if ($this->hasOverlap($roomId, $res['checkIn'], $res['checkOut'])) {
                     throw new ApiException(409, 'ASSIGNMENT_OVERLAP', "Room {$room['room_number']} already has an assignment in these dates");
                 }
@@ -79,7 +83,7 @@ final class StayCoordinator
                 ]);
             } catch (\PDOException $e) {
                 if (Db::isDuplicateKey($e)) {
-                    throw new ApiException(409, 'ALREADY_CHECKED_IN', 'This reservation already has a stay');
+                    throw new ApiException(409, 'ALREADY_CHECKED_IN', 'This guest is already checked in.');
                 }
                 throw $e;
             }
@@ -98,7 +102,7 @@ final class StayCoordinator
         $rid = $this->uuid($b['reservationId'] ?? null, 'reservationId');
         $stay = Db::call($this->pdo, 'usp_roomops_getStay', ['reservation_id' => $rid])->fetch() ?: throw new ApiException(404, 'NOT_FOUND', 'No stay for this reservation');
         if ($stay['actual_check_out'] !== null) {
-            throw new ApiException(409, 'ALREADY_CHECKED_OUT');
+            throw new ApiException(409, 'ALREADY_CHECKED_OUT', 'This guest is already checked out.');
         }
         $folio = Peer::ok('roomops', 'billing', 'GET', "/internal/folios/{$rid}", $user);
         if (($folio['folioOpen'] ?? false) !== true) {
@@ -114,7 +118,7 @@ final class StayCoordinator
         return Tx::run($this->pdo, function () use ($rid, $user, $ip): array {
             $s = Db::call($this->pdo, 'usp_roomops_lockStay', ['reservation_id' => $rid])->fetch() ?: null;
             if ($s === null || $s['actual_check_out'] !== null) {
-                throw new ApiException(409, 'ALREADY_CHECKED_OUT');
+                throw new ApiException(409, 'ALREADY_CHECKED_OUT', 'This guest is already checked out.');
             }
             $roomIds = Db::call($this->pdo, 'usp_roomops_listStayRooms', ['stay_id' => $s['stay_id']])->fetchAll(\PDO::FETCH_COLUMN);
             Db::call($this->pdo, 'usp_roomops_endStay', ['stay_id' => $s['stay_id']]);

@@ -6,6 +6,7 @@ namespace Billing;
 use Lib\ApiException;
 use Lib\Audit;
 use Lib\Db;
+use Lib\Log;
 use Lib\Outbox;
 use Lib\Tx;
 use Lib\Uuid;
@@ -96,7 +97,10 @@ final class FolioService
         });
     }
 
-    /** One refund request per payment (unique payment_id). Returns the refund id. */
+    /**
+     * Ask for a refund of part or all of a captured payment. A payment can have several refunds (a part now, the rest later),
+     * but the refunds that are waiting or sent never add up to more than the payment. Rejected ones do not count.
+     */
     public function requestRefund(string $paymentId, int $amountMinor, string $requestedBy, string $reason, ?array $user = null, ?string $ip = null): array
     {
         $p = $this->one('usp_payment_get', ['payment_id' => $paymentId]) ?? throw new ApiException(404, 'NOT_FOUND', 'Unknown payment');
@@ -104,34 +108,52 @@ final class FolioService
             throw new ApiException(422, 'INVALID_REQUEST', 'Refund must be a positive amount up to the captured payment');
         }
         $id = Uuid::v4();
-        try {
-            Db::call($this->pdo, 'usp_refund_request', [
-                'refund_id' => $id, 'payment_id' => $paymentId, 'amount_minor' => $amountMinor, 'requested_by' => $requestedBy, 'reason' => $reason,
-            ]);
-        } catch (\PDOException $e) {
-            if (Db::isDuplicateKey($e)) {
-                $existing = $this->one('usp_refund_getByPayment', ['payment_id' => $paymentId]);
-                throw new ApiException(409, 'REFUND_ALREADY_REQUESTED', 'This payment already has a refund request', ['refundId' => $existing['refund_id']]);
-            }
-            throw $e;
+        // The procedure locks the payment row, so two requests for one payment are checked one after the other.
+        $row = Tx::run($this->pdo, fn () => $this->one('usp_refund_request', [
+            'refund_id' => $id, 'payment_id' => $paymentId, 'amount_minor' => $amountMinor, 'requested_by' => $requestedBy, 'reason' => $reason,
+        ]));
+        if ((int) $row['inserted'] !== 1) {
+            $left = (int) $row['remaining_minor'];
+            throw new ApiException(409, 'REFUND_EXCEEDS_PAYMENT', $left > 0 ? 'Only PHP ' . number_format($left / 100, 2) . ' can still be refunded on this payment' : 'All of this payment is already being refunded or was refunded', ['remainingMinor' => $left]);
         }
         Audit::record($this->pdo, $user ?? ['accountId' => 'system', 'role' => 'service'], 'refund.requested', 'refund', $id, ['paymentId' => $paymentId, 'amountMinor' => $amountMinor, 'reason' => $reason], $ip);
         return [201, ['refundId' => $id, 'status' => 'REQUESTED', 'approval' => 'PENDING']];
     }
 
-    /** RefundRequested event from Booking. Finds the payment by id or by reservation. Duplicate requests are ignored. */
+    /**
+     * RefundRequested event from Booking. With a paymentId the refund is for that payment; without one it is for the booking
+     * (a cancellation or no-show), taken from its captured payments in the order they were paid.
+     * Each refund is cut down to what is still refundable, so earlier partial or rejected refunds never block this one and
+     * the total never passes what was paid. A repeat of the same event files nothing more, because nothing is left to refund.
+     */
     public function requestFromEvent(array $d): void
     {
-        $paymentId = $d['paymentId'] ?? $this->col('usp_payment_getFirstCaptured', ['reservation_id' => $d['reservationId']]);
-        if (!$paymentId) {
-            return;
-        }
-        try {
-            $this->requestRefund((string) $paymentId, (int) $d['amountMinor'], 'system', (string) $d['reason']);
-        } catch (ApiException $e) {
-            if ($e->errorCode !== 'REFUND_ALREADY_REQUESTED') {
-                throw $e;
+        $need = (int) $d['amountMinor'];
+        $filed = 0;
+        Tx::run($this->pdo, function () use ($d, &$need, &$filed): void {
+            foreach (Db::call($this->pdo, 'usp_payment_lockRefundable', ['reservation_id' => $d['reservationId']])->fetchAll() as $p) {
+                if ($need <= 0) {
+                    break;
+                }
+                if (isset($d['paymentId']) && $d['paymentId'] !== $p['payment_id']) {
+                    continue;
+                }
+                $take = min($need, (int) $p['remaining_minor']);
+                if ($take <= 0) {
+                    continue;
+                }
+                $id = Uuid::v4();
+                $row = $this->one('usp_refund_request', ['refund_id' => $id, 'payment_id' => $p['payment_id'], 'amount_minor' => $take, 'requested_by' => 'system', 'reason' => (string) $d['reason']]);
+                if ((int) $row['inserted'] !== 1) {
+                    continue;   // not expected: the payment rows are locked above
+                }
+                Audit::record($this->pdo, ['accountId' => 'system', 'role' => 'service'], 'refund.requested', 'refund', $id, ['paymentId' => $p['payment_id'], 'amountMinor' => $take, 'reason' => (string) $d['reason']], null);
+                $need -= $take;
+                $filed++;
             }
+        });
+        if ($filed === 0 || $need > 0) {
+            Log::info('refund request filed less than asked', ['reservationId' => $d['reservationId'], 'reason' => (string) $d['reason'], 'filed' => $filed, 'notFiledMinor' => $need]);
         }
     }
 
@@ -145,21 +167,33 @@ final class FolioService
             if ($r['status'] === 'COMPLETED') {
                 throw new ApiException(409, 'REFUND_ALREADY_COMPLETED');
             }
-            if ($r['status'] !== 'REQUESTED') {
+            // One manager takes the refund. Anyone else, or the same manager twice, gets a 409 here or from the guarded update below.
+            if ($r['status'] !== 'REQUESTED' || $r['approval'] !== 'PENDING') {
                 throw new ApiException(409, 'REFUND_NOT_PENDING', 'This refund was already decided');
             }
-            Db::call($this->pdo, 'usp_refund_approve', ['refund_id' => $refundId, 'approved_by' => $user['accountId']]);
+            if ((int) $this->col('usp_refund_approve', ['refund_id' => $refundId, 'approved_by' => $user['accountId']]) !== 1) {
+                throw new ApiException(409, 'REFUND_NOT_PENDING', 'This refund was already decided');
+            }
             Audit::record($this->pdo, $user, 'refund.approved', 'refund', $refundId, ['amountMinor' => (int) $r['amount_minor']], $ip);
             return $r;
         });
-        if (!str_starts_with((string) $r['provider_payment_id'], 'onsite-')) {
-            $this->provider->refund((string) $r['provider_payment_id'], (int) $r['amount_minor']);
+        try {
+            if (!str_starts_with((string) $r['provider_payment_id'], 'onsite-')) {
+                $this->provider->refund((string) $r['provider_payment_id'], (int) $r['amount_minor']);
+            }
+        } catch (\Throwable $e) {
+            // The provider did not take it: give the approval back so a manager can try again.
+            // ponytail: if this process dies between the approval and the completion, the refund stays approved but unsent. Upgrade path: a sweeper that takes back approvals older than a few minutes.
+            Db::call($this->pdo, 'usp_refund_releaseApproval', ['refund_id' => $refundId]);
+            throw $e;
         }
         Tx::run($this->pdo, function () use ($r, $refundId): void {
-            Db::call($this->pdo, 'usp_refund_complete', ['refund_id' => $refundId]);
-            Outbox::add($this->pdo, 'RefundCompleted', $refundId, 1, $r['reservation_id'], [
-                'refundId' => $refundId, 'paymentId' => $r['payment_id'], 'reservationId' => $r['reservation_id'], 'amountMinor' => (int) $r['amount_minor'], 'currency' => $r['currency'],
-            ]);
+            // Only the call that really completes the refund sends RefundCompleted.
+            if ((int) $this->col('usp_refund_complete', ['refund_id' => $refundId]) === 1) {
+                Outbox::add($this->pdo, 'RefundCompleted', $refundId, 1, $r['reservation_id'], [
+                    'refundId' => $refundId, 'paymentId' => $r['payment_id'], 'reservationId' => $r['reservation_id'], 'amountMinor' => (int) $r['amount_minor'], 'currency' => $r['currency'],
+                ]);
+            }
         });
         return [200, ['refundId' => $refundId, 'status' => 'COMPLETED', 'approval' => 'APPROVED']];
     }

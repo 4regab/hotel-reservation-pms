@@ -38,6 +38,7 @@ $router->add('GET', '/healthz', function () use ($wire) {
     $wire();   // fails with 503 when the database is down
     return [200, ['service' => 'booking', 'status' => 'ok']];
 });
+$router->add('GET', '/internal/availability/sold-out', fn ($r) => $wire()['res']->soldOutNights($r));
 $router->add('GET', '/internal/availability', fn ($r) => $wire()['res']->availability($r));
 $router->add('GET', '/internal/room-types', fn ($r) => $wire()['catalog']->list($r));
 $router->add('PATCH', '/internal/room-types/{id}', fn ($r, $p) => $wire()['catalog']->update($r, $p));
@@ -48,6 +49,7 @@ $router->add('POST', '/internal/reservations/{id}/cancel', fn ($r, $p) => $wire(
 $router->add('POST', '/internal/reservations/{id}/no-show', fn ($r, $p) => $wire()['res']->noShow($r, $p));
 $router->add('POST', '/internal/reservations/{id}/request-guarantee', fn ($r, $p) => $wire()['res']->requestGuarantee($r, $p));
 $router->add('POST', '/internal/reservations/{id}/approve-guarantee', fn ($r, $p) => $wire()['res']->approveGuarantee($r, $p));
+$router->add('POST', '/internal/reservations/{id}/decline-guarantee', fn ($r, $p) => $wire()['res']->declineGuarantee($r, $p));
 $router->add('POST', '/internal/maintenance-capacity', fn ($r) => $wire()['res']->maintenanceCapacity($r));
 $router->add('POST', '/internal/events', fn ($r) => $wire()['res']->events($r));
 

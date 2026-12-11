@@ -26,26 +26,47 @@ final class StaffFinance
         $g('/staff/reports', self::reports(...));
     }
 
+    /** Booking codes and guest names for a list of reservation ids. @return array<string,array{0:string,1:string}> */
+    public static function codesFor(Ctx $c, array $reservationIds): array
+    {
+        $codes = [];
+        foreach (array_chunk(array_values(array_unique($reservationIds)), 80) as $chunk) {
+            foreach ($c->svc('booking', 'GET', '/internal/reservations?limit=200&ids=' . implode(',', $chunk))['reservations'] as $r) {
+                $codes[$r['reservationId']] = [$r['code'], $r['guestName']];
+            }
+        }
+        return $codes;
+    }
+
     public static function finance(Ctx $c): array
     {
         $c->require('cashier', 'manager');
         $tab = in_array($c->q('tab'), ['payments', 'refunds', 'exports'], true) ? $c->q('tab') : 'payments';
         $to = Dates::isDate($c->q('to')) ? $c->q('to') : today();
         $from = Dates::isDate($c->q('from')) ? $c->q('from') : plus_days($to, -13);
-        $vars = ['tab' => $tab, 'from' => $from, 'to' => $to, 'me' => $c->user()['accountId']];
+        $error = '';
+        if ($tab === 'payments' && ($to < $from || (strtotime($to) - strtotime($from)) / 86400 > 400)) {
+            // A bad range keeps the page and the form: say what is wrong and show the last 14 days.
+            $error = 'Choose a range where "To" is on or after "From", at most 400 days apart. Showing the last 14 days instead.';
+            $to = today();
+            $from = plus_days($to, -13);
+        }
+        $vars = ['tab' => $tab, 'from' => $from, 'to' => $to, 'me' => $c->user()['accountId'], 'error' => $error];
         if ($tab === 'payments') {
             $filter = $c->q('show') === 'open' ? '&reconciled=0' : '';
             $pay = $c->svc('billing', 'GET', '/internal/payments?from=' . $from . '&to=' . $to . $filter)['payments'];
-            $codes = [];
-            $ids = array_values(array_unique(array_column($pay, 'reservationId')));
-            foreach (array_chunk($ids, 80) as $chunk) {
-                foreach ($c->svc('booking', 'GET', '/internal/reservations?limit=200&ids=' . implode(',', $chunk))['reservations'] as $r) {
-                    $codes[$r['reservationId']] = [$r['code'], $r['guestName']];
-                }
-            }
-            $vars += ['payments' => $pay, 'codes' => $codes, 'show' => $c->q('show')];
+            $bq = $c->q('bq');
+            // Find a booking by code, guest name or email, so the bill is one click away without the front desk page.
+            $found = $bq !== '' ? $c->svc('booking', 'GET', '/internal/reservations?limit=20&q=' . rawurlencode($bq))['reservations'] : [];
+            $vars += ['payments' => $pay, 'codes' => self::codesFor($c, array_column($pay, 'reservationId')), 'show' => $c->q('show'), 'bq' => $bq, 'found' => $found, 'capped' => count($pay) >= 300];
         } elseif ($tab === 'refunds') {
-            $vars += ['refunds' => $c->svc('billing', 'GET', '/internal/refunds')['refunds']];
+            $status = in_array($c->q('status'), ['REQUESTED', 'COMPLETED', 'REJECTED'], true) ? $c->q('status') : '';
+            $all = $c->svc('billing', 'GET', '/internal/refunds' . ($status !== '' ? '?status=' . $status : ''))['refunds'];
+            $per = 50;
+            $page = max(1, min((int) ceil(max(1, count($all)) / $per), (int) $c->q('page', '1')));
+            $slice = array_slice($all, ($page - 1) * $per, $per);
+            $names = $c->accounts->names(array_column($slice, 'requestedBy'));
+            $vars += ['refunds' => $slice, 'refundTotal' => count($all), 'page' => $page, 'per' => $per, 'status' => $status, 'codes' => self::codesFor($c, array_column($slice, 'reservationId')), 'names' => $names];
         } else {
             $vars += ['exports' => $c->svc('billing', 'GET', '/internal/exports')['exports']];
         }
@@ -55,7 +76,7 @@ final class StaffFinance
     public static function reconcile(Ctx $c, string $id): array
     {
         $c->require('cashier', 'manager');
-        return $c->act(fn () => $c->svc('billing', 'POST', '/internal/payments/' . $id . '/reconcile', []), 'Payment matched.', $c->post('back', '/staff/finance'));
+        return $c->act(fn () => $c->svc('billing', 'POST', '/internal/payments/' . $id . '/reconcile', []), 'Payment matched.', $c->backTo('/staff/finance'));
     }
 
     public static function reconcileBatch(Ctx $c): array
@@ -63,18 +84,17 @@ final class StaffFinance
         $c->require('cashier', 'manager');
         return $c->act(function () use ($c): void {
             $r = $c->svc('billing', 'POST', '/internal/payments/batch/reconcile', ['date' => $c->post('date')]);
-            $c->flash('ok', $r['reconciled'] . ' payments matched.');
-        }, '', '/staff/finance');
+            $c->flash('ok', plural((int) $r['reconciled'], 'payment') . ' matched.');
+        }, '', $c->backTo('/staff/finance'));
     }
 
     public static function refundRequest(Ctx $c): array
     {
-        $c->require('cashier', 'manager');
+        $u = $c->require('cashier', 'manager');
         return $c->act(function () use ($c): void {
             $c->svc('billing', 'POST', '/internal/refunds', ['paymentId' => $c->post('paymentId'), 'amountMinor' => StaffSite::centavos($c->post('amount')), 'reason' => $c->post('reason', 'MANUAL')]);
-        }, 'Refund requested. A manager other than you must approve it.', '/staff/finance?tab=refunds', '/staff/finance');
+        }, ($u['role'] === 'manager' ? 'Refund requested. Another manager must approve it.' : 'Refund requested. A manager must approve it.') . ' You can follow it on the Refunds tab.', $c->backTo('/staff/finance?tab=refunds'), $c->backTo('/staff/finance'));
     }
-
     public static function exportRequest(Ctx $c): array
     {
         $c->require('cashier', 'manager');

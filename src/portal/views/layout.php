@@ -4,24 +4,16 @@ $role = $c->role();
 $staff = $c->isStaff();
 $links = [['/rooms', 'Rooms'], ['/search', 'Book a room']];
 if ($role === 'guest') {
-    $links = [['/rooms', 'Rooms'], ['/search', 'Book a room'], ['/account', 'My bookings'], ['/account/privacy', 'Privacy']];
+    $links = [['/rooms', 'Rooms'], ['/search', 'Book a room'], ['/account', 'My bookings']];
 } elseif ($staff) {
-    $links = [['/staff', 'Dashboard']];
-    $byRole = [
-        'reception' => [['/staff/reception', 'Front desk'], ['/staff/walk-in', 'Walk-in'], ['/staff/guests', 'Guests'], ['/staff/ota', 'Partners']],
-        'housekeeping' => [['/staff/housekeeping', 'Housekeeping'], ['/staff/maintenance', 'Maintenance']],
-        'maintenance' => [['/staff/maintenance', 'Maintenance']],
-        'cashier' => [['/staff/finance', 'Payments'], ['/staff/reports', 'Reports']],
-        'manager' => [['/staff/approvals', 'Approvals'], ['/staff/reception', 'Front desk'], ['/staff/housekeeping', 'Rooms'], ['/staff/finance', 'Finance'], ['/staff/ota', 'Partners'], ['/staff/settings', 'Rates'], ['/staff/reports', 'Reports']],
-        'steward' => [['/staff/guests/duplicates', 'Duplicate guests']],
-        'it' => [['/staff/admin/users', 'Users'], ['/staff/admin/audit', 'Audit log'], ['/staff/admin/health', 'System health'], ['/staff/admin/privacy', 'Privacy requests'], ['/staff/reports', 'Reports']],
-    ];
-    $links = array_merge($links, $byRole[$role] ?? []);
+    $links = []; // the staff menu is built from Portal\Web\StaffNav further down
 }
 $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 // The landing page draws its header on top of the hero photo.
 $onPhoto = $path === '/' && !$staff;
-$isActive = fn (array $l): bool => $path === $l[0] || ($l[0] !== '/' && $l[0] !== '/staff' && str_starts_with($path, $l[0] . '/'));
+// My bookings is the list and a booking's own pages, not the profile or privacy pages under /account.
+$isActive = fn (array $l): bool => $path === $l[0] || ($l[0] === '/account' && str_starts_with($path, '/account/bookings/'))
+    || ($l[0] !== '/' && $l[0] !== '/staff' && $l[0] !== '/account' && str_starts_with($path, $l[0] . '/'));
 $navLink = fn (array $l, string $cls = 'nav-link'): string => '<a href="' . e($l[0]) . '" class="' . $cls . '"' . ($isActive($l) ? ' aria-current="page"' : '') . '>' . e($l[1]) . '</a>';
 $firstName = e(explode(' ', (string) ($c->account()['full_name'] ?? 'Account'))[0]);
 $profile = $staff ? '/staff/account' : '/account/profile';
@@ -48,28 +40,50 @@ $profile = $staff ? '/staff/account' : '/account/profile';
 <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-ink-950 focus:shadow-float">Skip to content</a>
 
 <?php if ($staff) {
-    // One outline icon per staff area, so the sidebar can be scanned at a glance.
-    $navIcon = ['/staff' => 'home', '/staff/reception' => 'desk', '/staff/walk-in' => 'user', '/staff/guests' => 'users', '/staff/ota' => 'globe', '/staff/housekeeping' => 'bed', '/staff/maintenance' => 'wrench',
-        '/staff/finance' => 'cash', '/staff/reports' => 'chart', '/staff/approvals' => 'check', '/staff/settings' => 'sliders', '/staff/guests/duplicates' => 'users', '/staff/admin/users' => 'users',
-        '/staff/admin/audit' => 'list', '/staff/admin/health' => 'pulse', '/staff/admin/privacy' => 'shield'];
-    $sideLink = fn (array $l): string => '<a href="' . e($l[0]) . '" class="staff-nav-link"' . ($isActive($l) ? ' aria-current="page"' : '') . '>' . icon($navIcon[$l[0]] ?? 'list', 'size-[1.125rem] shrink-0') . e($l[1]) . '</a>';
+    // The staff menu comes from one list (StaffNav). Icons are in staff_icon(): one glyph per page, nothing else uses them.
     $roleName = ['reception' => 'Reception', 'housekeeping' => 'Housekeeping', 'maintenance' => 'Maintenance', 'cashier' => 'Cashier', 'manager' => 'Manager', 'it' => 'IT and privacy', 'steward' => 'Data steward'][$role] ?? ucfirst($role);
+    $navGroups = Portal\Web\StaffNav::forRole($role);
+    $navCurrent = Portal\Web\StaffNav::current($role, $path);
+    $navCount = array_sum(array_map(fn ($g) => count($g['links']), $navGroups));
+    $sideLink = fn (array $l): string => '<a href="' . e($l[0]) . '" class="staff-nav-link"' . ($l[0] === $navCurrent ? ' aria-current="page"' : '') . '>' . staff_icon($l[2], 'size-[1.125rem] shrink-0') . e($l[1]) . '</a>';
+    // Search for a booking: reception and the manager use the front desk list, the cashier uses the payments page.
+    $search = in_array($role, ['reception', 'manager'], true) ? ['/staff/reception', 'q'] : ($role === 'cashier' ? ['/staff/finance', 'bq'] : null);
+    $navHtml = function (string $id) use ($navGroups, $navCount, $sideLink): string {
+        $h = '';
+        foreach ($navGroups as $g) {
+            $h .= '<div class="staff-nav-group">' . ($navCount >= 6 && count($navGroups) > 1 ? '<p class="staff-nav-label" id="' . $id . '-' . e(strtolower($g['group'])) . '">' . e($g['group']) . '</p>' : '') . '<div class="flex flex-col gap-0.5"' . ($navCount >= 6 && count($navGroups) > 1 ? ' role="group" aria-labelledby="' . $id . '-' . e(strtolower($g['group'])) . '"' : '') . '>';
+            foreach ($g['links'] as $l) {
+                $h .= $sideLink($l);
+            }
+            $h .= '</div></div>';
+        }
+        return $h;
+    };
+    $searchHtml = fn (string $id): string => $search === null ? '' : '<form method="get" action="' . e($search[0]) . '" role="search" class="staff-search"><label class="sr-only" for="' . $id . '">Find a booking</label>' . icon('search', 'size-4 shrink-0 text-ink-500')
+        . '<input id="' . $id . '" name="' . e($search[1]) . '" type="search" placeholder="Find a booking" autocomplete="off" data-staff-search><kbd class="hidden xl:inline" aria-hidden="true">/</kbd></form>';
+    $initial = e(preg_split('//u', html_entity_decode($firstName), 2, PREG_SPLIT_NO_EMPTY)[0] ?? '');
 ?>
 <header class="no-print sticky top-0 z-30 border-b border-ink-200 bg-white xl:hidden">
-  <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
-    <a href="/staff" class="flex min-h-11 shrink-0 items-center gap-3 rounded-lg">
-      <img src="/assets/brand/ma-hotel-logo-light.svg" alt="MA Hotel" class="hidden h-7 w-auto sm:block" width="109" height="28">
-      <img src="/assets/brand/ma-hotel-mark-light.svg" alt="MA Hotel" class="size-8 sm:hidden" width="32" height="32">
+  <div class="flex h-14 items-center gap-3 px-4 sm:px-6">
+    <a href="/staff" class="flex min-h-11 shrink-0 items-center rounded-lg" aria-label="MA Hotel staff dashboard">
+      <img src="/assets/brand/ma-hotel-mark-light.svg" alt="" class="size-8" width="32" height="32">
     </a>
-    <div class="flex items-center gap-2">
-      <span class="badge badge-slate hidden sm:inline-flex"><?= e($roleName) ?></span>
-      <a href="<?= e($profile) ?>" class="nav-link"<?= $path === $profile ? ' aria-current="page"' : '' ?>><?= $firstName ?></a>
-      <?= form_open($c, '/logout') ?><button class="btn btn-secondary">Sign out</button></form>
-    </div>
+    <p class="min-w-0 flex-1 truncate text-sm font-semibold text-ink-950"><?= e(Portal\Web\StaffNav::labelFor($role, $path) ?: $roleName) ?></p>
+    <details class="staff-sheet-host" data-menu="page">
+      <summary class="btn btn-secondary" aria-label="Menu"><span class="icon-open"><?= icon('menu', 'size-5') ?></span><span class="icon-close"><?= icon('x', 'size-5') ?></span><span>Menu</span></summary>
+      <div class="staff-sheet">
+        <?= $searchHtml('staff-search-m') ?>
+        <nav aria-label="Staff sections" class="mt-3 flex flex-col gap-4">
+          <?= $navHtml('m') ?>
+        </nav>
+        <div class="mt-5 flex items-center gap-3 border-t border-ink-100 pt-4">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-900 text-sm font-semibold text-white" aria-hidden="true"><?= $initial ?></span>
+          <a href="<?= e($profile) ?>" class="min-w-0 flex-1 rounded-lg py-1"><span class="block truncate text-sm font-medium text-ink-950"><?= $firstName ?></span><span class="block text-xs text-ink-600"><?= e($roleName) ?> &middot; your profile</span></a>
+          <?= form_open($c, '/logout') ?><button class="btn btn-secondary">Sign out</button></form>
+        </div>
+      </div>
+    </details>
   </div>
-  <nav aria-label="Staff" class="no-scrollbar flex gap-1 overflow-x-auto border-t border-ink-100 px-4 py-2 sm:px-6">
-    <?php foreach ($links as $l) { echo $sideLink($l); } ?>
-  </nav>
 </header>
 <div class="flex flex-1">
   <aside class="no-print fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-ink-200 bg-white xl:flex">
@@ -77,17 +91,25 @@ $profile = $staff ? '/staff/account' : '/account/profile';
       <img src="/assets/brand/ma-hotel-logo-light.svg" alt="MA Hotel" class="h-7 w-auto" width="109" height="28">
       <span class="text-xs font-medium text-ink-600">Staff</span>
     </a>
-    <nav aria-label="Staff sections" class="flex flex-1 flex-col gap-0.5 overflow-y-auto p-3">
-      <?php foreach ($links as $l) { echo $sideLink($l); } ?>
+    <div class="px-3 pt-3"><?= $searchHtml('staff-search') ?></div>
+    <nav aria-label="Staff sections" class="flex flex-1 flex-col gap-4 overflow-y-auto p-3">
+      <?= $navHtml('d') ?>
     </nav>
     <div class="flex items-center gap-3 border-t border-ink-100 p-4">
-      <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-900 text-sm font-semibold text-white" aria-hidden="true"><?= e(preg_split('//u', html_entity_decode($firstName), 2, PREG_SPLIT_NO_EMPTY)[0] ?? '') ?></span>
+      <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-900 text-sm font-semibold text-white" aria-hidden="true"><?= $initial ?></span>
       <a href="<?= e($profile) ?>" class="min-w-0 flex-1 rounded-lg"><span class="block truncate text-sm font-medium text-ink-950"><?= $firstName ?></span><span class="block text-xs text-ink-600"><?= e($roleName) ?></span></a>
       <?= form_open($c, '/logout') ?><button class="btn btn-ghost px-2.5" aria-label="Sign out" title="Sign out"><?= icon('logout', 'size-[1.125rem]') ?></button></form>
     </div>
   </aside>
   <div class="flex min-w-0 flex-1 flex-col xl:pl-64">
 <?php } else { ?>
+<?php
+// Guest header. Signed-in people get a round initial that opens their menu (bookings, profile, privacy, sign out).
+$initial = e(mb_strtoupper(mb_substr((string) ($c->account()['full_name'] ?? 'A'), 0, 1)));
+$menuLinks = $role === 'guest'
+    ? [['/account', 'My bookings'], ['/account/profile', 'Profile'], ['/account/privacy', 'Privacy']]
+    : [['/staff', 'Staff dashboard'], [$profile, 'My profile']];
+?>
 <header class="no-print <?= $onPhoto ? 'on-photo absolute inset-x-0 top-0 z-30 text-white' : 'relative z-30' ?>">
   <div class="container-page flex items-center justify-between gap-3 py-4 <?= $onPhoto ? 'sm:py-5' : '' ?>">
     <a href="/" class="flex min-h-11 shrink-0 items-center rounded-lg">
@@ -101,13 +123,22 @@ $profile = $staff ? '/staff/account' : '/account/profile';
         <a href="/login" class="nav-link"<?= $path === '/login' ? ' aria-current="page"' : '' ?>>Sign in</a>
         <a href="/register" class="btn btn-sm <?= $onPhoto ? 'btn-light' : 'btn-dark' ?>">Create account</a>
       <?php } else { ?>
-        <a href="<?= e($profile) ?>" class="nav-link"<?= $path === $profile ? ' aria-current="page"' : '' ?>><?= $firstName ?></a>
-        <?= form_open($c, '/logout') ?><button class="btn btn-sm <?= $onPhoto ? 'btn-outline-light' : 'btn-secondary' ?>">Sign out</button></form>
+        <details class="relative" data-menu="account">
+          <summary class="avatar" aria-label="Account menu for <?= $firstName ?>"><?= $initial ?></summary>
+          <div class="menu-pop">
+            <p class="truncate px-3 pb-1 pt-2 text-sm font-semibold text-ink-950"><?= e((string) ($c->account()['full_name'] ?? '')) ?></p>
+            <p class="truncate px-3 pb-2 text-xs text-ink-600"><?= e((string) ($c->account()['email'] ?? '')) ?></p>
+            <div class="border-t border-ink-100 pt-1">
+              <?php foreach ($menuLinks as $l) { ?><a href="<?= e($l[0]) ?>"<?= $path === $l[0] ? ' aria-current="page"' : '' ?>><?= e($l[1]) ?></a><?php } ?>
+              <?= form_open($c, '/logout') ?><button>Sign out</button></form>
+            </div>
+          </div>
+        </details>
       <?php } ?>
     </div>
-    <details class="relative lg:hidden" data-menu>
-      <summary class="flex size-11 cursor-pointer list-none items-center justify-center rounded-full <?= $onPhoto ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white text-ink-900 ring-1 ring-ink-200 hover:bg-ink-50' ?>" aria-label="Menu"><?= icon('menu', 'size-6') ?></summary>
-      <div class="absolute right-0 z-40 mt-2 w-72 rounded-3xl bg-white p-2 text-ink-900 shadow-float ring-1 ring-black/5">
+    <details class="relative lg:hidden" data-menu="page">
+      <summary class="flex size-11 cursor-pointer list-none items-center justify-center rounded-full <?= $onPhoto ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white text-ink-900 ring-1 ring-ink-200 hover:bg-ink-50' ?>" aria-label="Menu"><span class="icon-open"><?= icon('menu', 'size-6') ?></span><span class="icon-close"><?= icon('x', 'size-6') ?></span></summary>
+      <div class="menu-panel absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-3xl bg-white p-2 text-ink-900 shadow-float ring-1 ring-black/5">
         <nav aria-label="Mobile" class="flex flex-col gap-1">
           <?php foreach ($links as $l) { echo $navLink($l, 'nav-link block rounded-2xl px-4 py-3 text-base'); } ?>
           <div class="my-1 h-px bg-ink-100"></div>
@@ -115,7 +146,7 @@ $profile = $staff ? '/staff/account' : '/account/profile';
             <a href="/login" class="nav-link block rounded-2xl px-4 py-3 text-base">Sign in</a>
             <a href="/register" class="btn btn-dark m-1">Create account</a>
           <?php } else { ?>
-            <a href="<?= e($profile) ?>" class="nav-link block rounded-2xl px-4 py-3 text-base">My profile</a>
+            <?php foreach ($menuLinks as $l) { if ($l[0] !== '/account') { echo $navLink($l, 'nav-link block rounded-2xl px-4 py-3 text-base'); } } ?>
             <?= form_open($c, '/logout', 'm-1') ?><button class="btn btn-secondary w-full">Sign out</button></form>
           <?php } ?>
         </nav>
@@ -128,7 +159,7 @@ $profile = $staff ? '/staff/account' : '/account/profile';
 <?php if ($flash) { ?>
 <div id="flash" class="<?= $staff ? 'px-4 pt-4 sm:px-6 lg:px-8' : 'container-page mt-2' ?> space-y-2" role="status" aria-live="polite">
   <?php foreach ($flash as [$type, $msg]) { ?>
-    <p class="alert <?= $type === 'error' ? 'alert-error' : 'alert-ok' ?>"><?= e($msg) ?></p>
+    <p class="alert <?= $type === 'error' ? 'alert-error' : ($type === 'info' ? 'alert-info' : ($type === 'warn' ? 'alert-warn' : 'alert-ok')) ?>"><?= e($msg) ?></p>
   <?php } ?>
 </div>
 <?php } ?>
@@ -142,31 +173,42 @@ $profile = $staff ? '/staff/account' : '/account/profile';
 </div>
 <?php } else { ?>
 <footer class="no-print mx-2 mb-2 mt-16 rounded-[2rem] bg-ink-950 text-ink-300 sm:mx-3 sm:mb-3 sm:mt-24">
-  <div class="container-page grid gap-10 py-12 text-sm sm:py-16 md:grid-cols-12">
-    <div class="md:col-span-5">
+  <div class="container-page grid gap-10 py-12 text-sm sm:grid-cols-2 sm:py-16 lg:grid-cols-12">
+    <div class="sm:col-span-2 lg:col-span-4">
       <img src="/assets/brand/ma-hotel-logo-dark.svg" alt="MA Hotel" class="h-10 w-auto" width="155" height="40">
-      <p class="mt-5 max-w-sm text-pretty text-base text-ink-300">A 45-room boutique hotel in Metro Manila. Twenty Standard rooms, fifteen Deluxe rooms and ten Suites.</p>
+      <p class="mt-5 max-w-sm text-pretty text-base text-ink-300">A 45-room hotel in Ortigas Center, Metro Manila. Twenty Standard rooms, fifteen Deluxe rooms and ten Suites.</p>
     </div>
-    <div class="md:col-span-3">
-      <p class="font-semibold text-white">Your stay</p>
-      <ul class="mt-3 space-y-2">
-        <li>Check-in from 2:00 PM</li>
-        <li>Check-out by 12:00 noon</li>
-        <li>Free cancellation until 48 hours before arrival</li>
+    <div class="lg:col-span-3">
+      <p class="font-semibold text-white">Find us</p>
+      <address class="mt-3 space-y-0.5 not-italic">
+        <?php foreach (Portal\Hotel::addressLines() as $line) { ?><p><?= e($line) ?></p><?php } ?>
+      </address>
+      <ul class="mt-2">
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="<?= e(Portal\Hotel::telHref()) ?>"><?= e(Portal\Hotel::PHONE) ?></a></li>
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="<?= e(Portal\Hotel::mailHref()) ?>"><?= e(Portal\Hotel::EMAIL) ?></a></li>
+        <li><a class="inline-flex min-h-11 items-center font-medium text-white underline decoration-clay-500 decoration-2 underline-offset-4" href="<?= e(Portal\Hotel::directionsUrl()) ?>" target="_blank" rel="noopener">Get directions<span class="sr-only"> (opens Google Maps in a new tab)</span></a></li>
       </ul>
     </div>
-    <div class="md:col-span-4">
+    <div class="lg:col-span-3">
+      <p class="font-semibold text-white">Your stay</p>
+      <ul class="mt-3 space-y-2">
+        <li>Check-in from <?= e(Portal\Hotel::CHECK_IN) ?></li>
+        <li>Check-out by <?= e(Portal\Hotel::CHECK_OUT) ?></li>
+        <li>Free cancellation until 48 hours before arrival</li>
+        <li>Front desk open all night</li>
+      </ul>
+    </div>
+    <div class="lg:col-span-2">
       <p class="font-semibold text-white">Explore</p>
       <ul class="mt-2">
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/rooms">Rooms and suites</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/search">Book a room</a></li>
-        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="<?= $role === 'guest' ? '/account/privacy' : '/login?next=/account/privacy' ?>">Your data and privacy</a></li>
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/privacy">How we use your data</a></li>
       </ul>
     </div>
   </div>
-  <p class="pointer-events-none select-none overflow-hidden whitespace-nowrap px-4 text-center font-display text-[18vw] font-semibold leading-[0.8] tracking-tighter text-white/90 sm:px-6" aria-hidden="true">MA HOTEL</p>
   <div class="container-page flex flex-wrap justify-between gap-2 border-t border-white/10 py-6 text-xs text-ink-400">
-    <p>MA Hotel, Metro Manila, Philippines</p>
+    <p>MA Hotel, <?= e(Portal\Hotel::address()) ?></p>
     <p>We accept card, GCash and Maya.</p>
   </div>
 </footer>

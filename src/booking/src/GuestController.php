@@ -115,7 +115,22 @@ final class GuestController
                     $kinds[] = explode(':', $k, 2)[0];
                 }
             }
-            $out[] = ['reasons' => array_values(array_unique($kinds)), 'guests' => array_map(fn ($id) => self::stewardView($byId[$id]), $ids)];
+            // Which two records share what. A group can chain (A shares a phone with B, B a name with C), so A and C may share nothing.
+            $pairs = [];
+            foreach ($keys as $k => $kids) {
+                if (count($kids) > 1 && in_array($kids[0], $ids, true)) {
+                    foreach ($kids as $i => $a) {
+                        foreach (array_slice($kids, $i + 1) as $b) {
+                            $pairs[$a . '|' . $b][] = explode(':', $k, 2)[0];
+                        }
+                    }
+                }
+            }
+            $out[] = [
+                'reasons' => array_values(array_unique($kinds)),
+                'guests' => array_map(fn ($id) => self::stewardView($byId[$id]), $ids),
+                'pairs' => array_map(fn ($k, $v) => ['a' => explode('|', $k)[0], 'b' => explode('|', $k)[1], 'reasons' => array_values(array_unique($v))], array_keys($pairs), array_values($pairs)),
+            ];
         }
         return $out;
     }
@@ -134,7 +149,7 @@ final class GuestController
         $keep = (string) ($b['keepGuestId'] ?? '');
         $drop = (string) ($b['mergeGuestId'] ?? '');
         if (!Uuid::isValid($keep) || !Uuid::isValid($drop) || $keep === $drop) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'keepGuestId and mergeGuestId must be two different guest ids');
+            throw new ApiException(422, 'INVALID_REQUEST', 'Choose two different guest records to merge.');
         }
         $note = isset($b['note']) ? mb_substr(trim((string) $b['note']), 0, 200) : null;
         $res = Tx::run($this->pdo, function () use ($keep, $drop, $user, $note): array {

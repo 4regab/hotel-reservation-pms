@@ -29,7 +29,7 @@ $typeLabel = ['ACCESS' => 'Copy of my data', 'CORRECTION' => 'Correct my details
     <ul class="mt-3 space-y-3">
       <?php foreach ($requests as $q) { ?>
         <li class="card card-pad">
-          <p class="flex flex-wrap items-center gap-2 font-medium"><?= e($typeLabel[$q['type']]) ?> <?= badge($q['status']) ?> <span class="text-sm font-normal text-ink-600">filed <?= e(dt($q['created_at'])) ?>, answer due <?= e(dt($q['due_at'])) ?></span></p>
+          <p class="flex flex-wrap items-center gap-2 font-medium"><?= e($typeLabel[$q['type']]) ?> <?= badge($q['status']) ?> <span class="text-sm font-normal text-ink-600">filed <?= e(dt($q['created_at'])) ?>, answer due <?= e(manila_date($q['due_at'])) ?></span></p>
           <?php if ($q['resolution_note']) { ?><p class="mt-2 text-sm text-ink-700">Note from the privacy lead: <?= e($q['resolution_note']) ?></p><?php } ?>
           <?php if ($q['type'] === 'ACCESS' && $q['status'] === 'COMPLETED' && $q['has_result']) { ?><p class="mt-3"><a class="btn btn-primary btn-sm" href="/account/privacy/<?= e($q['request_id']) ?>/download"><?= icon('download', 'size-4') ?> Download my data</a></p><?php } ?>
         </li>

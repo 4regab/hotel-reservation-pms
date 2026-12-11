@@ -25,6 +25,7 @@ final class CatalogController
             'maxGuests' => (int) $t['max_guests'], 'bedType' => $t['bed_type'], 'sizeSqm' => (int) $t['size_sqm'], 'image' => $t['image'],
             'amenities' => json_decode((string) ($t['amenities'] ?? '[]'), true) ?: [], 'capacity' => (int) $t['capacity'],
             'nightlyMinor' => (int) $t['nightly_rate_minor'], 'currency' => $t['currency'], 'active' => (bool) $t['active'],
+            'freeCancelHours' => CancellationPolicy::FREE_HOURS,   // so pages can tell a guest whether free cancellation still applies
         ];
     }
 
@@ -48,7 +49,7 @@ final class CatalogController
         $after = [];
         if (array_key_exists('nightlyMinor', $b)) {
             if (!is_int($b['nightlyMinor']) || $b['nightlyMinor'] < 100000 || $b['nightlyMinor'] > 5000000) {
-                throw new ApiException(422, 'INVALID_REQUEST', 'nightlyMinor must be between PHP 1,000 and PHP 50,000 (in centavos)');
+                throw new ApiException(422, 'INVALID_REQUEST', 'Enter a nightly rate between PHP 1,000 and PHP 50,000.');
             }
             $set[] = 'nightly_rate_minor';
             $args['nightly_rate_minor'] = $b['nightlyMinor'];

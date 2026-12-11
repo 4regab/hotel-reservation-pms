@@ -31,7 +31,17 @@ final class BookingRepository
             return (string) $id;
         }
         $id = Uuid::v4();
-        Db::call($this->pdo, 'usp_guest_create', ['guest_id' => $id, 'account_id' => $accountId, 'full_name' => $g['fullName'], 'email' => $g['email'], 'phone' => $g['phone']]);
+        try {
+            Db::call($this->pdo, 'usp_guest_create', ['guest_id' => $id, 'account_id' => $accountId, 'full_name' => $g['fullName'], 'email' => $g['email'], 'phone' => $g['phone']]);
+        } catch (\PDOException $e) {
+            // Two first bookings from one new account at the same moment: the other one created the guest between our read and our insert.
+            // The failed insert only undoes itself, so the open transaction goes on, and the guest is now there to read.
+            $existing = Db::isDuplicateKey($e) ? Db::call($this->pdo, 'usp_guest_findByAccount', ['account_id' => $accountId])->fetchColumn() : false;
+            if ($existing === false) {
+                throw $e;
+            }
+            return (string) $existing;
+        }
         return $id;
     }
 

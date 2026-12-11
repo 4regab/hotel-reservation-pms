@@ -99,14 +99,72 @@ final class Auth
         }
         if (Rbac::isStaff($a['role'])) {
             if ($otp === '') {
+                // The password was right. The sign-in page asks only for the code next, so keep a short-lived marker in the session.
+                $this->start(true);
+                $_SESSION[self::PENDING] = ['email' => $email, 'until' => time() + self::PENDING_SECONDS];
                 throw new ApiException(401, 'OTP_REQUIRED', 'Staff sign-in needs the 6-digit code from the authenticator app');
             }
             if (!Totp::verify((string) $a['totp_secret'], $otp, time())) {
                 $fail('otp');
             }
         }
+        return $this->finish($a, $ip);
+    }
+
+    private const PENDING = 'pendingLogin';
+    private const PENDING_SECONDS = 150;
+
+    /** True while a staff member has given the right password and has not yet given the code (2.5 minutes at most). */
+    public function hasPending(): bool
+    {
+        $this->start();
+        $p = $_SESSION[self::PENDING] ?? null;
+        if (is_array($p) && (int) $p['until'] < time()) {
+            unset($_SESSION[self::PENDING]);
+            $p = null;
+        }
+        return is_array($p);
+    }
+
+    public function clearPending(): void
+    {
+        $this->start();
+        unset($_SESSION[self::PENDING]);
+    }
+
+    /**
+     * Step two of staff sign-in: the 6-digit code only. The marker proves the password was right a moment ago; it is removed on
+     * success, on expiry and on a locked account. Wrong codes count like wrong passwords (5 lock the account for 15 minutes),
+     * so the marker cannot be used to guess codes without limit.
+     */
+    public function attemptPending(string $otp, string $ip): array
+    {
+        if (!$this->hasPending()) {
+            throw new ApiException(401, 'LOGIN_EXPIRED', 'That sign-in timed out. Enter your email and password again.');
+        }
+        $a = Db::call($this->pdo, 'usp_auth_getLogin', ['email' => (string) $_SESSION[self::PENDING]['email']])->fetch();
+        if ($a === false || !(int) $a['active'] || !Rbac::isStaff($a['role'])) {
+            $this->clearPending();
+            throw new ApiException(401, 'LOGIN_EXPIRED', 'That sign-in timed out. Enter your email and password again.');
+        }
+        if ((int) $a['locked'] === 1) {
+            $this->clearPending();
+            throw new ApiException(429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again in ' . self::LOCK_MINUTES . ' minutes or reset your password.');
+        }
+        if (!Totp::verify((string) $a['totp_secret'], $otp, time())) {
+            Db::call($this->pdo, 'usp_auth_recordFailure', ['account_id' => $a['account_id'], 'max_fails' => self::MAX_FAILS, 'lock_minutes' => self::LOCK_MINUTES]);
+            Audit::record($this->pdo, ['accountId' => $a['account_id'], 'role' => $a['role']], 'auth.login_failed', 'account', $a['account_id'], ['why' => 'otp'], $ip);
+            throw new ApiException(401, 'INVALID_CODE', 'That code did not work. Check the 6 digits in your authenticator app and try again.');
+        }
+        return $this->finish($a, $ip);
+    }
+
+    /** The shared end of a good sign-in: clear the failure count, start a fresh session, record staff sign-ins. */
+    private function finish(array $a, string $ip): array
+    {
         Db::call($this->pdo, 'usp_auth_recordSuccess', ['account_id' => $a['account_id']]);
         $this->start(true);
+        unset($_SESSION[self::PENDING]);
         session_regenerate_id(true);
         $_SESSION['user'] = ['accountId' => $a['account_id'], 'role' => $a['role']];
         $_SESSION['csrf'] = bin2hex(random_bytes(16));

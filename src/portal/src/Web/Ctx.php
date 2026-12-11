@@ -120,6 +120,13 @@ final class Ctx
         return is_string($v) ? trim($v) : $default;
     }
 
+    /** After a row action: back to the page the person was on, so a filter survives. Only same-site /staff paths are accepted. */
+    public function backTo(string $default): string
+    {
+        $b = $this->post('back');
+        return $b !== '' && strlen($b) <= 300 && str_starts_with($b, '/staff') && !str_contains($b, '//') && !preg_match('/[\r\n\\\\]/', $b) ? $b : $default;
+    }
+
     // ---- messages shown after a redirect -----------------------------------------------------------------
 
     public function flash(string $type, string $message): void
@@ -139,6 +146,27 @@ final class Ctx
         $f = $_SESSION['flash'] ?? [];
         unset($_SESSION['flash']);
         return $f;
+    }
+
+    // ---- a value kept for exactly one page view (for example a one-time password) ---------------------------
+
+    public function stash(string $key, array $value): void
+    {
+        $this->auth->start();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['stash'][$key] = $value;
+        }
+    }
+
+    /** The stashed value, gone after this call. */
+    public function takeStash(string $key): ?array
+    {
+        if ($this->user() === null || session_status() !== PHP_SESSION_ACTIVE) {
+            return null;
+        }
+        $v = $_SESSION['stash'][$key] ?? null;
+        unset($_SESSION['stash'][$key]);
+        return is_array($v) ? $v : null;
     }
 
     // ---- service calls as the signed-in person -----------------------------------------------------------
@@ -193,6 +221,10 @@ final class Ctx
             'SERVICE_UNAVAILABLE' => 'A part of the system is busy. Please try again in a moment.',
             'RATE_LIMITED' => 'Too many tries. Please wait a minute and try again.',
             'NOT_FOUND' => 'We could not find that record.',
+            'ALREADY_CHECKED_OUT' => 'This guest is already checked out.',
+            'ALREADY_CHECKED_IN' => 'This guest is already checked in.',
+            'FOLIO_NOT_READY' => 'The guest bill is still opening. Try again in a few seconds.',
+            'STALE_VERSION' => 'This room was changed by someone else. The page now shows its latest state.',
             default => $m !== '' && $m !== $e->errorCode ? $m : 'Something went wrong. Please try again.',
         };
     }

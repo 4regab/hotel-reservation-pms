@@ -37,7 +37,7 @@ $wallet = ['gcash' => 'GCash', 'paymaya' => 'Maya'];
         <?php } else { ?>
           <nav aria-label="Payment method" class="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-ink-100 p-1">
             <?php foreach (['card' => 'Card', 'gcash' => 'GCash', 'paymaya' => 'Maya'] as $k => $label) { ?>
-              <a href="<?= e($action) ?>?method=<?= e($k) ?>" class="flex min-h-11 items-center justify-center rounded-xl text-sm font-semibold <?= $method === $k ? 'bg-white text-ink-950 shadow-soft' : 'text-ink-700 hover:bg-white/60' ?>"<?= $method === $k ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
+              <a href="<?= e($action) ?>?method=<?= e($k) ?>&amp;reservation=<?= e($r['reservationId']) ?>" class="flex min-h-11 items-center justify-center rounded-xl text-sm font-semibold <?= $method === $k ? 'bg-white text-ink-950 shadow-soft' : 'text-ink-700 hover:bg-white/60' ?>"<?= $method === $k ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
             <?php } ?>
           </nav>
 
@@ -49,14 +49,14 @@ $wallet = ['gcash' => 'GCash', 'paymaya' => 'Maya'];
               <div>
                 <label class="label" for="cc-number">Card number</label>
                 <div class="relative">
-                  <input class="input pr-24 font-mono" id="cc-number" name="cardNumber" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="4343 4343 4343 4345" required data-card-number<?= $aria('cardNumber') ?>>
+                  <input class="input pr-24 font-mono" id="cc-number" name="cardNumber" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="1234 5678 9012 3456" required data-card-number<?= $aria('cardNumber') ?>>
                   <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold uppercase tracking-wide text-ink-600" data-card-brand aria-live="polite"></span>
                 </div>
                 <?= $err('cardNumber') ?>
               </div>
               <div class="grid grid-cols-2 gap-4">
-                <div><label class="label" for="cc-exp">Expiry (MM/YY)</label><input class="input font-mono" id="cc-exp" name="cardExpiry" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="12/30" required data-card-expiry<?= $aria('cardExpiry') ?>><?= $err('cardExpiry') ?></div>
-                <div><label class="label" for="cc-cvc">Security code (CVC)</label><input class="input font-mono" id="cc-cvc" name="cardCvc" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="123" required<?= $aria('cardCvc') ?>><?= $err('cardCvc') ?></div>
+                <div><label class="label" for="cc-exp">Expiry (MM/YY)</label><input class="input font-mono" id="cc-exp" name="cardExpiry" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="MM/YY" required data-card-expiry<?= $aria('cardExpiry') ?>><?= $err('cardExpiry') ?></div>
+                <div><label class="label" for="cc-cvc">Security code (CVC)</label><input class="input font-mono" id="cc-cvc" name="cardCvc" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="3 digits" required<?= $aria('cardCvc') ?>><?= $err('cardCvc') ?></div>
               </div>
               <div><label class="label" for="cc-name">Name on card</label><input class="input" id="cc-name" name="cardName" autocomplete="off" maxlength="80" value="<?= e($keep['cardName'] ?? '') ?>" required<?= $aria('cardName') ?>><?= $err('cardName') ?></div>
               <button class="btn btn-primary btn-lg w-full"><?= icon('shield', 'size-5') ?> Pay <?= e(php_money((int) $s['amountMinor'])) ?></button>

@@ -54,6 +54,33 @@ final class ReservationController
         return [200, ['checkIn' => $r->query['checkIn'], 'checkOut' => $r->query['checkOut'], 'nights' => count($nights), 'quantity' => $qty, 'adults' => $adults, 'options' => $out]];
     }
 
+    /**
+     * GET /internal/availability/sold-out?from=YYYY-MM-DD&days=60: the nights on which no room type has a room free, for the
+     * calendar on the search form. A night counts as sold out only when every active room type is full.
+     */
+    public function soldOutNights(Request $r): array
+    {
+        ServiceAuth::authenticate($r);
+        $from = (string) ($r->query['from'] ?? '');
+        if (!Dates::isDate($from) || $from < Dates::manilaToday()) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'from must be a date (YYYY-MM-DD), today or later');
+        }
+        $days = max(1, min(90, (int) ($r->query['days'] ?? 60)));
+        $nights = Dates::nights($from, (new \DateTimeImmutable($from))->modify("+{$days} day")->format('Y-m-d'));
+        $full = array_fill_keys($nights, true);
+        foreach ($this->repo->roomTypes() as $t) {
+            if (!(int) $t['active']) {
+                continue;
+            }
+            $rows = $this->inv->peek($t['room_type_id'], $nights, (int) $t['capacity']);
+            foreach ($nights as $n) {
+                if (isset($rows[$n]) && Inventory::available($rows[$n]) > 0) {
+                    unset($full[$n]);
+                }
+            }
+        }
+        return [200, ['nights' => array_keys($full)]];
+    }
     /** POST /internal/reservations (Idempotency-Key required). */
     public function create(Request $r): array
     {
@@ -193,6 +220,14 @@ final class ReservationController
         Rbac::require($user['role'], 'guarantee.request');
         $row = $this->visible($p['id'], $user);
         return $this->wf->requestGuarantee($row['reservation_id'], $user, time());
+    }
+
+    public function declineGuarantee(Request $r, array $p): array
+    {
+        $user = ServiceAuth::authenticate($r)['user'];
+        Rbac::require($user['role'], 'reservation.guarantee');
+        $row = $this->visible($p['id'], $user);
+        return $this->wf->declineGuarantee($row['reservation_id'], $user);
     }
 
     /** POST /internal/maintenance-capacity (Room Operations only). */

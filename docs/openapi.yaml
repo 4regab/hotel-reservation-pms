@@ -787,7 +787,7 @@ paths:
     post:
       operationId: postRefunds
       tags: [Finance]
-      summary: "Ask for a refund of a captured payment. One request per payment"
+      summary: "Ask for a refund of part or all of a captured payment. The refunds waiting or sent on one payment never add up to more than it"
       description: "Who: cashier, manager. Needs X-CSRF-Token."
       security:
         - sessionCookie: []
@@ -822,7 +822,7 @@ paths:
     post:
       operationId: postRefundsIdApprove
       tags: [Finance]
-      summary: "Approve and send a refund. Never by the person who asked for it"
+      summary: "Approve and send a refund. Never by the person who asked for it. Only one approval wins; a second one gets 409"
       description: "Who: manager. Needs X-CSRF-Token."
       security:
         - sessionCookie: []

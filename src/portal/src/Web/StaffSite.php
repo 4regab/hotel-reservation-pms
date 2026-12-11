@@ -44,106 +44,57 @@ final class StaffSite
         return (int) round((float) $v * 100);
     }
 
+    /**
+     * The room types that are for sale, by id. Rooms of any other type (retired, or made by a test run) never show up in staff counts,
+     * lists or forms. Asked once per request.
+     * @return array<string,string> roomTypeId => name
+     */
+    public static function activeTypes(Ctx $c): array
+    {
+        static $cache = null;
+        if ($cache === null) {
+            $cache = [];
+            foreach ($c->svc('booking', 'GET', '/internal/room-types')['roomTypes'] as $t) {
+                if ($t['active']) {
+                    $cache[$t['roomTypeId']] = $t['name'];
+                }
+            }
+        }
+        return $cache;
+    }
+
+    /** Rooms of the types that are for sale. @return list<array> */
+    public static function sellableRooms(Ctx $c): array
+    {
+        $types = self::activeTypes($c);
+        return array_values(array_filter($c->svc('roomops', 'GET', '/internal/rooms')['rooms'], fn ($r) => isset($types[$r['roomTypeId']])));
+    }
+
+    /**
+     * The front desk lists, built once so a dashboard number always equals the length of the list it links to.
+     * Arrivals include guests who are late (arrival date already passed). Departures include overdue ones.
+     * @return array{arrivals:list<array>,inhouse:list<array>,departures:list<array>,late:int,overdue:int}
+     */
+    public static function frontDeskLists(Ctx $c, string $today): array
+    {
+        $arrivals = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED&to=' . $today . '&order=arrival&limit=200')['reservations'];
+        $inhouse = $c->svc('booking', 'GET', '/internal/reservations?status=CHECKED_IN&order=arrival&limit=200')['reservations'];
+        $departures = array_values(array_filter($inhouse, fn ($r) => $r['checkOut'] <= $today));
+        return [
+            'arrivals' => $arrivals, 'inhouse' => $inhouse, 'departures' => $departures,
+            'late' => count(array_filter($arrivals, fn ($r) => $r['checkIn'] < $today)), 'overdue' => count(array_filter($departures, fn ($r) => $r['checkOut'] < $today)),
+        ];
+    }
+
     // ---- dashboard ------------------------------------------------------------------------------------------
 
     public static function dashboard(Ctx $c): array
     {
         $u = $c->require(...array_filter(Rbac::ROLES, fn ($r) => $r !== 'guest'));
         $role = $u['role'];
-        $cards = [];
-        $today = today();
-        $frontDesk = null;
-        $try = function (callable $f) {
-            try {
-                return $f();
-            } catch (ApiException) {
-                return null;
-            }
-        };
-        if (in_array($role, ['reception', 'manager'], true)) {
-            $arr = $try(fn () => $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED&checkIn=' . $today . '&limit=200')['reservations']);
-            $in = $try(fn () => $c->svc('booking', 'GET', '/internal/reservations?status=CHECKED_IN&limit=200')['reservations']);
-            $cards[] = ['Arrivals today', $arr === null ? '-' : (string) count($arr), '/staff/reception?tab=arrivals', 'Check guests in'];
-            $cards[] = ['In house', $in === null ? '-' : (string) count($in), '/staff/reception?tab=inhouse', 'See who is staying'];
-            $cards[] = ['Departures today', $in === null ? '-' : (string) count(array_filter($in, fn ($r) => $r['checkOut'] <= $today)), '/staff/reception?tab=departures', 'Check guests out'];
-            if ($role === 'reception') {
-                // First five arrivals and departures for the dashboard tables, built from the lists fetched above.
-                // A null list means the service call failed, which the view reports differently from an empty list.
-                $departures = null;
-                $stays = [];
-                if ($in !== null) {
-                    $departures = array_values(array_filter($in, fn ($r) => $r['checkOut'] <= $today));
-                    usort($departures, fn ($a, $b) => [$a['checkOut'], $a['code']] <=> [$b['checkOut'], $b['code']]);
-                    $departures = array_slice($departures, 0, 5);
-                    $ids = array_column($departures, 'reservationId');
-                    if ($ids) {
-                        $found = $try(fn () => $c->svc('roomops', 'GET', '/internal/stays?reservationIds=' . implode(',', $ids))['stays']);
-                        foreach ($found ?? [] as $s) {
-                            $stays[$s['reservationId']] = implode(', ', array_column($s['rooms'], 'roomNumber'));
-                        }
-                    }
-                }
-                $frontDesk = [
-                    'arrivals' => $arr === null ? null : array_slice($arr, 0, 5),
-                    'departures' => $departures,
-                    'stays' => $stays,
-                ];
-            }
-        }
-        if (in_array($role, ['housekeeping', 'manager'], true)) {
-            $t = $try(fn () => $c->svc('roomops', 'GET', '/internal/cleaning-tasks')['tasks']);
-            $cards[] = ['Rooms to clean', $t === null ? '-' : (string) count(array_filter($t, fn ($x) => in_array($x['status'], ['OPEN', 'IN_PROGRESS'], true))), '/staff/housekeeping', 'Open the task board'];
-            $cards[] = ['Awaiting inspection', $t === null ? '-' : (string) count(array_filter($t, fn ($x) => $x['status'] === 'CLEANED')), '/staff/housekeeping', 'Inspect and release'];
-        }
-        if ($role === 'maintenance') {
-            $b = $try(fn () => $c->svc('roomops', 'GET', '/internal/maintenance-blocks?status=APPROVED')['blocks']);
-            $cards[] = ['Active blocks', $b === null ? '-' : (string) count($b), '/staff/maintenance', 'See room blocks'];
-        }
-        if (in_array($role, ['cashier', 'manager'], true)) {
-            $pay = $try(fn () => $c->svc('billing', 'GET', '/internal/payments?reconciled=0')['payments']);
-            $ref = $try(fn () => $c->svc('billing', 'GET', '/internal/refunds?status=REQUESTED')['refunds']);
-            $cards[] = ['Payments to match', $pay === null ? '-' : (string) count($pay), '/staff/finance', 'Reconcile payments'];
-            $cards[] = ['Refunds waiting', $ref === null ? '-' : (string) count($ref), $role === 'manager' ? '/staff/approvals' : '/staff/finance?tab=refunds', 'Review refunds'];
-        }
-        if ($role === 'manager') {
-            $n = self::approvalCount($c);
-            $cards[] = ['Waiting for you', (string) $n, '/staff/approvals', 'Open the approvals queue'];
-        }
-        if ($role === 'steward') {
-            $d = $try(fn () => $c->svc('booking', 'GET', '/internal/guests/duplicates'));
-            $cards[] = ['Possible duplicate groups', $d === null ? '-' : (string) count($d['groups']), '/staff/guests/duplicates', 'Review duplicates'];
-        }
-        if ($role === 'it') {
-            $q = $c->privacy->queue();
-            $cards[] = ['Open privacy requests', (string) count($q), '/staff/admin/privacy', 'Handle requests'];
-            $cards[] = ['System health', 'Check', '/staff/admin/health', 'Services, jobs and email'];
-            $cards[] = ['Audit log', 'View', '/staff/admin/audit', 'Who did what'];
-        }
-        return View::page($c, 'staff/dashboard', ['cards' => $cards, 'frontDesk' => $frontDesk, 'role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
+        $d = StaffDashboard::build($c, $role);
+        return View::page($c, 'staff/dashboard', $d + ['role' => $role, 'name' => (string) ($c->account()['full_name'] ?? '')], 'Staff dashboard');
     }
-
-    /** Items waiting for a manager: refunds, guarantees, maintenance conflicts, early arrivals, OTA requests, exports. */
-    public static function approvalCount(Ctx $c): int
-    {
-        $n = 0;
-        $calls = [
-            ['billing', '/internal/refunds?status=REQUESTED', 'refunds'], ['booking', '/internal/reservations?guaranteeRequested=1', 'reservations'],
-            ['roomops', '/internal/maintenance-blocks?status=CONFLICT', 'blocks'], ['roomops', '/internal/arrival-overrides', 'overrides'],
-            ['booking', '/internal/ota/allotments?status=PENDING', 'allotments'],
-        ];
-        foreach ($calls as [$svc, $path, $key]) {
-            try {
-                $n += count($c->svc($svc, 'GET', $path)[$key]);
-            } catch (ApiException) {
-            }
-        }
-        try {
-            $n += count(array_filter($c->svc('billing', 'GET', '/internal/exports')['exports'], fn ($e) => $e['status'] === 'REQUESTED'));
-        } catch (ApiException) {
-        }
-        return $n;
-    }
-
     // ---- front desk -----------------------------------------------------------------------------------------
 
     public static function reception(Ctx $c): array
@@ -152,22 +103,35 @@ final class StaffSite
         $today = today();
         $q = $c->q('q');
         $tab = in_array($c->q('tab'), ['arrivals', 'inhouse', 'departures', 'upcoming'], true) ? $c->q('tab') : 'arrivals';
-        $arrivals = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED&to=' . $today . '&order=arrival&limit=200')['reservations'];
-        $inhouse = $c->svc('booking', 'GET', '/internal/reservations?status=CHECKED_IN&order=arrival&limit=200')['reservations'];
-        $departures = array_values(array_filter($inhouse, fn ($r) => $r['checkOut'] <= $today));
-        $upcoming = $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED,HELD&from=' . plus_days($today, 1) . '&order=arrival&limit=100')['reservations'];
-        // The upcoming list is limited to the first 100 bookings and the service returns no total, so the badge shows '99+' from 100 up.
-        $upcomingBadge = count($upcoming) > 99 ? '99+' : count($upcoming);
-        $lists = ['arrivals' => $arrivals, 'inhouse' => $inhouse, 'departures' => $departures, 'upcoming' => $upcoming];
+        $fd = self::frontDeskLists($c, $today);
+        // Upcoming is a window of 14 days that starts tomorrow or on a day the person picks, so any day ahead can be reached.
+        $tomorrow = plus_days($today, 1);
+        $from = \Lib\Dates::isDate($c->q('from')) && $c->q('from') >= $tomorrow ? $c->q('from') : $tomorrow;
+        $until = \Lib\Dates::isDate($c->q('to')) && $c->q('to') >= $from && $c->q('to') <= plus_days($from, 59) ? $c->q('to') : plus_days($from, 13);
+        $window = fn (string $a, string $b) => $c->svc('booking', 'GET', '/internal/reservations?status=CONFIRMED,HELD&from=' . $a . '&to=' . $b . '&order=arrival&limit=200')['reservations'];
+        $upcoming = $tab === 'upcoming' && $q === '' ? $window($from, $until) : $window($tomorrow, plus_days($tomorrow, 13));
+        $lists = ['arrivals' => $fd['arrivals'], 'inhouse' => $fd['inhouse'], 'departures' => $fd['departures'], 'upcoming' => $upcoming];
         $rows = $q !== '' ? $c->svc('booking', 'GET', '/internal/reservations?limit=50&q=' . rawurlencode($q))['reservations'] : $lists[$tab];
         $ids = array_column(array_filter($rows, fn ($r) => in_array($r['status'], ['CHECKED_IN', 'CHECKED_OUT'], true)), 'reservationId');
         $stays = [];
         if ($ids) {
-            foreach ($c->svc('roomops', 'GET', '/internal/stays?reservationIds=' . implode(',', $ids))['stays'] as $s) {
+            foreach ($c->svc('roomops', 'GET', '/internal/stays?reservationIds=' . implode(',', array_slice($ids, 0, 100)))['stays'] as $s) {
                 $stays[$s['reservationId']] = implode(', ', array_column($s['rooms'], 'roomNumber'));
             }
         }
-        return View::page($c, 'staff/reception', ['rows' => $rows, 'tab' => $tab, 'q' => $q, 'counts' => ['arrivals' => count($arrivals), 'inhouse' => count($inhouse), 'departures' => count($departures), 'upcoming' => $upcomingBadge], 'stays' => $stays, 'today' => $today], 'Front desk');
+        // What each departing guest still owes: the main fact a departure needs.
+        $due = [];
+        if ($tab === 'departures' && $q === '') {
+            foreach (array_slice($rows, 0, 50) as $r) {
+                [$st, $f] = $c->svcRaw('billing', 'GET', '/internal/folios/' . $r['reservationId']);
+                if ($st === 200 && $f['folioOpen']) {
+                    $due[$r['reservationId']] = (int) $f['balanceMinor'];
+                }
+            }
+        }
+        $counts = ['arrivals' => count($fd['arrivals']), 'inhouse' => count($fd['inhouse']), 'departures' => count($fd['departures']), 'upcoming' => count($upcoming) >= 200 ? '200+' : count($upcoming)];
+        return View::page($c, 'staff/reception', ['rows' => $rows, 'tab' => $tab, 'q' => $q, 'counts' => $counts, 'stays' => $stays, 'today' => $today, 'due' => $due, 'late' => $fd['late'], 'overdue' => $fd['overdue'], 'from' => $from, 'until' => $until,
+            'capped' => $tab === 'upcoming' && $q === '' && count($upcoming) >= 200], 'Front desk');
     }
 
     public static function reservation(Ctx $c, string $id): array
@@ -179,24 +143,39 @@ final class StaffSite
         $stay = null;
         $readyRooms = [];
         $override = null;
-        if (in_array($r['status'], ['CHECKED_IN', 'CHECKED_OUT'], true) && $role !== 'cashier') {
+        $syncing = false;
+        // Room Operations knows about a stay the moment it starts or ends. Booking hears about it a few seconds later through the outbox.
+        // Until then, trust the stay so a clerk never sees a stale page (and never clicks Check in twice).
+        if (in_array($r['status'], ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'], true) && $role !== 'cashier') {
             $stay = ($c->svc('roomops', 'GET', '/internal/stays?reservationIds=' . $r['reservationId'])['stays'][0] ?? null);
+            if ($stay !== null) {
+                $now = $stay['checkedOutAt'] !== null ? 'CHECKED_OUT' : 'CHECKED_IN';
+                if ($r['status'] !== $now && ($r['status'] === 'CONFIRMED' || $now === 'CHECKED_OUT')) {
+                    $r['status'] = $now;
+                    $syncing = true;
+                }
+            }
         }
         if (in_array($r['status'], ['CHECKED_IN', 'CHECKED_OUT'], true)) {
             [$st, $f] = $c->svcRaw('billing', 'GET', '/internal/folios/' . $r['reservationId']);
             $folio = $st === 200 ? $f : null;
         }
+        // Payments, refunds and charges for every booking, so "where is the money?" can be answered at the desk.
+        [$st, $receipt] = $c->svcRaw('billing', 'GET', '/internal/receipts/' . $r['reservationId']);
+        $receipt = $st === 200 ? $receipt : null;
         if ($r['status'] === 'CONFIRMED' && in_array($role, ['reception', 'manager'], true)) {
             $readyRooms = array_values(array_filter($c->svc('roomops', 'GET', '/internal/rooms?roomTypeId=' . $r['roomTypeId'])['rooms'], fn ($x) => $x['readiness'] === 'READY'));
             if ($r['checkIn'] > today()) {
                 $override = $c->svc('roomops', 'GET', '/internal/arrival-overrides/' . $r['reservationId']);
+                // The service answers with an empty record (status null) when nobody asked yet: that means "no request", not a request.
+                $override = ($override['status'] ?? null) === null ? null : $override;
             }
         }
         $cancel = GuestSite::cancelPreview($r);
         $noShowDue = $r['status'] === 'CONFIRMED' && time() >= \Lib\Dates::arrivalAt($r['checkIn']) + 4 * 3600;
-        return View::page($c, 'staff/reservation', ['r' => $r, 'folio' => $folio, 'stay' => $stay, 'ready' => $readyRooms, 'override' => $override, 'cancel' => $cancel, 'noShowDue' => $noShowDue, 'startedAt' => gmdate('c')], 'Booking ' . $r['code']);
+        return View::page($c, 'staff/reservation', ['r' => $r, 'folio' => $folio, 'stay' => $stay, 'ready' => $readyRooms, 'override' => $override, 'cancel' => $cancel, 'noShowDue' => $noShowDue, 'startedAt' => gmdate('c'),
+            'syncing' => $syncing, 'receipt' => $receipt], 'Booking ' . $r['code']);
     }
-
     private static function back(string $id): string
     {
         return '/staff/reservations/' . $id;
@@ -260,7 +239,7 @@ final class StaffSite
     public static function approveGuarantee(Ctx $c, string $id): array
     {
         $c->require('manager');
-        return $c->act(fn () => $c->svc('booking', 'POST', '/internal/reservations/' . $id . '/approve-guarantee', []), 'Pay-at-hotel guarantee approved. The booking is confirmed.', $c->post('back', self::back($id)));
+        return $c->act(fn () => $c->svc('booking', 'POST', '/internal/reservations/' . $id . '/approve-guarantee', []), 'Pay-at-hotel guarantee approved. The booking is confirmed.', $c->backTo(self::back($id)));
     }
 
     public static function onsitePayment(Ctx $c, string $id): array

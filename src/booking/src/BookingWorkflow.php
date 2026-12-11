@@ -204,6 +204,20 @@ final class BookingWorkflow
         });
     }
 
+    /** A manager says no to a pay-at-hotel request. The hold carries on, so reception can still take a payment before it ends. */
+    public function declineGuarantee(string $reservationId, array $user): array
+    {
+        return Tx::run($this->pdo, function () use ($reservationId, $user): array {
+            $r = $this->repo->lock($reservationId) ?? throw new ApiException(404, 'NOT_FOUND');
+            if ($r['status'] !== S::HELD || !(int) $r['guarantee_requested']) {
+                throw new ApiException(409, 'ILLEGAL_TRANSITION', 'No pay-at-hotel request is waiting for this booking.');
+            }
+            Db::call($this->pdo, 'usp_reservation_clearGuaranteeRequested', ['reservation_id' => $reservationId]);
+            Audit::record($this->pdo, $user, 'reservation.guarantee_declined', 'reservation', $reservationId, ['code' => $r['code']]);
+            return [200, ['reservationId' => $reservationId, 'guaranteeRequested' => false]];
+        });
+    }
+
     /**
      * Mark a confirmed reservation that never arrived as NO_SHOW. The first night is kept (unless a manager waives it),
      * unused later nights go back on sale, and a paid booking asks Billing to refund the rest.

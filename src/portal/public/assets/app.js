@@ -2,90 +2,6 @@
 (function () {
   'use strict';
 
-  // Landing page motion. The CSS only hides things when this class is present, so without JavaScript all content shows.
-  var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!calm && 'IntersectionObserver' in window) {
-    document.documentElement.classList.add('js');
-
-    // Story words turn from grey to ink as the paragraph moves up the screen. Screen readers still get the plain sentence.
-    document.querySelectorAll('[data-words]').forEach(function (p) {
-      var text = p.textContent.trim();
-      p.textContent = '';
-      var plain = document.createElement('span');
-      plain.className = 'sr-only';
-      plain.textContent = text;
-      p.appendChild(plain);
-      var words = text.split(/\s+/).map(function (w, i) {
-        var s = document.createElement('span');
-        s.className = 'w';
-        s.setAttribute('aria-hidden', 'true');
-        s.textContent = (i ? ' ' : '') + w;
-        p.appendChild(s);
-        return s;
-      });
-      var ticking = false;
-      function paint() {
-        ticking = false;
-        var r = p.getBoundingClientRect();
-        var h = window.innerHeight;
-        var progress = Math.min(1, Math.max(0, (h * 0.85 - r.top) / (h * 0.55)));
-        var lit = Math.round(progress * words.length);
-        words.forEach(function (w, i) { w.classList.toggle('on', i < lit); });
-      }
-      window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(paint); } }, { passive: true });
-      paint();
-    });
-
-    // Stay chapters: the section is pinned while the page scrolls four screens. Each next photograph is
-    // uncovered from its foot over the last and settles from a slight zoom; the panel shows its chapter.
-    // Screens under 600px tall keep the plain row of cards.
-    document.querySelectorAll('[data-chapters]').forEach(function (root) {
-      if (window.innerHeight < 600) return;
-      var box = root.querySelector('.chapters-box');
-      var list = root.querySelector('.chapters-list');
-      var items = [].slice.call(root.querySelectorAll('.chapter'));
-      var pics = items.map(function (li) { return li.querySelector('.chapter-pic'); });
-      var n = items.length;
-      var stage = document.createElement('div');
-      stage.className = 'chapters-stage';
-      var panel = document.createElement('div');
-      panel.className = 'chapters-panel';
-      var count = document.createElement('p');
-      count.className = 'chapter-count';
-      count.setAttribute('aria-hidden', 'true');
-      panel.appendChild(count);
-      pics.forEach(function (p) { stage.appendChild(p); });
-      panel.appendChild(list);
-      stage.appendChild(panel);
-      box.appendChild(stage);
-      root.classList.add('is-live');
-      var on = -1;
-      var pad = function (v) { return (v < 10 ? '0' : '') + v; };
-      var ease = function (t) { return 1 - Math.pow(1 - t, 3); };
-      function draw() {
-        ticking2 = false;
-        var r = root.getBoundingClientRect();
-        var p = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - window.innerHeight)));
-        var seg = 1 / n, k = 0;
-        pics.forEach(function (pic, i) {
-          var u = i === 0 ? 1 : Math.min(1, Math.max(0, (p - (i - 0.25) * seg) / (0.45 * seg)));
-          var e = ease(u);
-          pic.style.setProperty('--c', ((1 - e) * 100).toFixed(2) + '%');
-          pic.style.setProperty('--z', (1.06 - 0.06 * e).toFixed(4));
-          if (u >= 0.5) k = i;
-        });
-        if (k !== on) {
-          on = k;
-          items.forEach(function (li, i) { li.classList.toggle('is-on', i === k); });
-          count.textContent = pad(k + 1) + ' / ' + pad(n);
-        }
-      }
-      var ticking2 = false;
-      window.addEventListener('scroll', function () { if (!ticking2) { ticking2 = true; requestAnimationFrame(draw); } }, { passive: true });
-      draw();
-    });
-  }
-
   // Phone menu (a native <details>): Escape or a click outside closes it, and focus goes back to the menu button.
   document.querySelectorAll('[data-menu]').forEach(function (menu) {
     var btn = menu.querySelector('summary');
@@ -136,9 +52,10 @@
     var inEl = form.querySelector('[data-checkin]');
     var outEl = form.querySelector('[data-checkout]');
     if (!inEl || !outEl) return;
+    var same = form.hasAttribute('data-inclusive');   // staff filters: the last day may be the first day (a range of one day)
     function nextDay(v) {
       var d = new Date(v + 'T00:00:00Z');
-      d.setUTCDate(d.getUTCDate() + 1);
+      d.setUTCDate(d.getUTCDate() + (same ? 0 : 1));
       return d.toISOString().slice(0, 10);
     }
     inEl.addEventListener('change', function () {
@@ -161,6 +78,7 @@
     function tick() {
       var left = Math.max(0, Math.round((end - Date.now()) / 1000));
       if (text) text.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      box.classList.toggle('is-low', left <= 120);   // the pill turns red for the last two minutes
       if (milestones[left] && !said[left] && live) {
         said[left] = true;
         live.setAttribute('aria-live', 'polite');
@@ -170,7 +88,7 @@
         clearInterval(timer);
         if (note) note.textContent = 'Your hold has expired. Reloading.';
         if (live) { live.setAttribute('aria-live', 'assertive'); live.textContent = 'Your hold has expired.'; }
-        document.querySelectorAll('form button').forEach(function (b) { if (!b.closest('header')) b.disabled = true; });
+        document.querySelectorAll('form button, button[form]').forEach(function (b) { if (!b.closest('header')) b.disabled = true; });
         setTimeout(function () { location.reload(); }, 1500);
       }
     }
@@ -197,6 +115,23 @@
         .catch(function () { /* keep trying */ });
     }, 2000);
   });
+
+  // A page that waits for a background update reloads itself a few times: <p data-reload-after="3000">
+  var waiting = document.querySelector('[data-reload-after]');
+  var reloadKey = 'reload:' + location.pathname;
+  if (!waiting) {
+    try { sessionStorage.removeItem(reloadKey); } catch (e) { /* private mode */ }
+  } else {
+    var tries = 0;
+    try { tries = +(sessionStorage.getItem(reloadKey) || 0); } catch (e) { /* private mode */ }
+    if (tries >= 6) {
+      try { sessionStorage.removeItem(reloadKey); } catch (e) { /* private mode */ }
+      waiting.textContent = 'This is taking longer than usual. Reload the page in a minute.';
+    } else {
+      try { sessionStorage.setItem(reloadKey, String(tries + 1)); } catch (e) { /* private mode */ }
+      setTimeout(function () { location.reload(); }, parseInt(waiting.getAttribute('data-reload-after'), 10) || 3000);
+    }
+  }
 
   // Ask before risky actions: <form data-confirm="Cancel this booking?">
   document.addEventListener('submit', function (ev) {
@@ -279,6 +214,16 @@
       setTimeout(function () { form.submit(); }, 1200);
     });
   });
+
+  // Coming back to a payment page with the Back button shows the page as it was, timer and Pay button included.
+  // Reload it so the server decides what is still true (for example "already paid").
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && document.querySelector('[data-countdown]')) location.reload();
+  });
+
+  // After the server sends a form back with mistakes, put the cursor on the first one.
+  var firstBad = document.querySelector('form [aria-invalid="true"]');
+  if (firstBad && !firstBad.closest('[data-card-form]')) firstBad.focus();
 
   document.querySelectorAll('[data-print]').forEach(function (b) {
     b.addEventListener('click', function () { window.print(); });
@@ -368,6 +313,8 @@
     function ymd(t) { return t.toISOString().slice(0, 10); }
     function mi(s) { return +s.slice(0, 4) * 12 + (+s.slice(5, 7) - 1); }   // month number, so months compare as plain numbers
     var minMi = mi(min);
+    var same = form.hasAttribute('data-inclusive');
+    var todayStr = new Date().toISOString().slice(0, 10);
 
     function trigger(input) {
       var b = mk('button', 'input dp-trigger', '<span class="min-w-0 truncate"></span>' + svg(P.cal, 'size-4 opacity-70'));
@@ -382,9 +329,12 @@
     }
     var tIn = trigger(inEl);
     var tOut = trigger(outEl);
+    var noYearF = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    // The year is left out for dates in the current year: it is clutter on a small screen. A bad or empty date never breaks the page.
+    function show(v) { var t = at(v); return isNaN(t) ? 'Add date' : (t.getUTCFullYear() === new Date().getUTCFullYear() ? noYearF : shortF).format(t); }
     function sync() {
-      tIn.firstChild.textContent = shortF.format(at(inEl.value));
-      tOut.firstChild.textContent = shortF.format(at(outEl.value));
+      tIn.firstChild.textContent = show(inEl.value);
+      tOut.firstChild.textContent = show(outEl.value);
     }
 
     var pop = mk('div', 'pop dp');
@@ -397,9 +347,14 @@
       '<div class="dp-months"></div></div>' +
       '<div class="dp-foot"><p class="dp-hint" role="status" aria-live="polite"></p><button type="button" class="btn btn-secondary btn-sm sm:hidden">Close</button></div>';
     var months = pop.querySelector('.dp-months');
+    var note = mk('p', 'dp-note');
+    note.hidden = true;
+    note.textContent = 'Crossed-out nights are fully booked.';
+    pop.querySelector('.dp-body').after(note);
     var prev = pop.querySelector('.dp-prev');
     var next = pop.querySelector('.dp-next');
     var hint = pop.querySelector('.dp-hint');
+    var soldOut = {}, soldLoaded = false;   // nights with no free room, loaded once when the calendar first opens
     var step = 'in', a = '', b = '', vi = 0;   // step: which date the next tap sets; a, b: the range shown; vi: first month shown
 
     function month(i) {
@@ -416,15 +371,16 @@
       for (var d = 1, n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); d <= n; d++) {
         var s = ymd(new Date(Date.UTC(y, m, d))), c = 'dp-day';
         if (s === min) c += ' is-today';
-        if (s === a) c += ' is-start';
-        if (s === b) c += ' is-end';
+        if (s === a) c += b ? ' is-start has-end' : ' is-start';
+        if (s === b) c += ' is-end has-start';
         if (a && b && s > a && s < b) c += ' is-range';
         var day = mk('button', c);
         day.type = 'button';
         day.textContent = d;
         day.dataset.d = s;
         day.disabled = s < min;
-        day.setAttribute('aria-label', longF.format(at(s)));
+        if (soldOut[s]) { day.classList.add('is-soldout'); }
+        day.setAttribute('aria-label', longF.format(at(s)) + (soldOut[s] ? ', fully booked' : ''));
         if (s === a || s === b) day.setAttribute('aria-pressed', 'true');
         grid.appendChild(day);
       }
@@ -437,8 +393,8 @@
       months.appendChild(month(vi + 1));   // the second month is hidden by CSS below 768px
       prev.disabled = vi <= minMi;
       var n = a && b ? Math.round((at(b) - at(a)) / 864e5) : 0;
-      hint.textContent = a && b ? n + (n === 1 ? ' night' : ' nights') + ': ' + shortF.format(at(a)) + ' to ' + shortF.format(at(b))
-        : step === 'out' ? 'Now choose your check-out date' : 'Choose your check-in date';
+      hint.textContent = a && b ? (same ? (n + 1) + (n === 0 ? ' day' : ' days') : n + (n === 1 ? ' night' : ' nights')) + ': ' + shortF.format(at(a)) + ' to ' + shortF.format(at(b))
+        : step === 'out' ? (same ? 'Now choose the last day' : 'Now choose your check-out date') : (same ? 'Choose the first day' : 'Choose your check-in date');
     }
     function focusDay(s) {
       var t = months.querySelector('[data-d="' + s + '"]:not(:disabled)') || months.querySelector('.dp-day:not(:disabled)');
@@ -452,10 +408,10 @@
       focusDay(s);
     }
     function pick(s) {
-      if (step === 'in' || s <= a) {
+      if (step === 'in' || (same ? s < a : s <= a)) {
         a = s; b = ''; step = 'out';
         inEl.value = s;
-        if (outEl.value <= s) outEl.value = ymd(at(s, 1));   // the stay is always at least one night, even if the calendar is closed now
+        if (outEl.value < s || (!same && outEl.value === s)) outEl.value = ymd(at(s, same ? 0 : 1));   // the stay is always at least one night, even if the calendar is closed now
         sync(); render(); focusDay(s);
         inEl.dispatchEvent(new Event('change', { bubbles: true }));
       } else {
@@ -492,11 +448,23 @@
     next.addEventListener('click', function () { vi++; render(); });
     pop.querySelector('.dp-foot .btn').addEventListener('click', function () { closePop(true); });
 
+    function loadSoldOut() {
+      if (soldLoaded) return;
+      soldLoaded = true;
+      fetch('/availability/sold-out', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : { nights: [] }; })
+        .then(function (d) {
+          (d.nights || []).forEach(function (n) { soldOut[n] = true; });
+          if (d.nights && d.nights.length) { note.hidden = false; if (shown && shown.pop === pop) render(); }
+        })
+        .catch(function () { /* the calendar works without it */ });
+    }
     function openFor(which) {
+      loadSoldOut();
       var btn = which === 'in' ? tIn : tOut;
       if (shown && shown.anchor === btn) { closePop(true); return; }
       step = which; a = inEl.value; b = outEl.value;
-      vi = Math.max(minMi, mi(which === 'out' && !wideQ.matches ? b : a));
+      vi = Math.max(minMi, mi((which === 'out' && !wideQ.matches ? b : a) || a || b || todayStr));
       render();
       openPop(pop, btn);
       focusDay(which === 'in' ? a : b);
@@ -621,4 +589,101 @@
     sel.after(btn);
     sync();
   });
+  // Guests and rooms in one popover ("2 guests · 1 room"), like the "Who" field on the sites guests know.
+  // The two real <select>s (already turned into counters above) move into the popover and keep the values.
+  document.querySelectorAll('[data-who]').forEach(function (box) {
+    var sels = [].slice.call(box.querySelectorAll('select[data-stepper]'));
+    if (sels.length < 2) return;
+    var rows = sels.map(function (sel) {
+      var counter = sel.nextElementSibling;
+      var label = box.querySelector('[data-who-label="' + sel.name + '"]');
+      return { sel: sel, counter: counter, title: label ? label.textContent.trim() : sel.name, note: label ? label.getAttribute('data-note') : '' };
+    });
+    var pop = mk('div', 'pop who');
+    pop.hidden = true;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Guests and rooms');
+    pop.appendChild(mk('div', 'pop-grip sm:hidden'));
+    rows.forEach(function (r) {
+      var row = mk('div', 'who-row'), text = mk('div', ''), t = mk('p', 'font-semibold text-ink-950'), n = mk('p', 'who-note');
+      t.textContent = r.title;
+      t.id = 'who-' + r.sel.name + '-' + (++seq);
+      r.counter.setAttribute('aria-labelledby', t.id);   // the label it had is gone with the plain selects
+      n.textContent = r.note || '';
+      text.appendChild(t);
+      if (r.note) text.appendChild(n);
+      row.append(text, r.counter);
+      pop.appendChild(row);
+    });
+    var done = mk('button', 'btn btn-secondary btn-sm mt-2 w-full sm:hidden');
+    done.type = 'button';
+    done.textContent = 'Done';
+    done.addEventListener('click', function () { closePop(true); });
+    pop.appendChild(done);
+    var trigger = mk('button', 'input who-trigger sel-trigger', '<span class="min-w-0 truncate"></span>' + svg(P.down, 'size-4 opacity-70'));
+    trigger.type = 'button';
+    trigger.id = box.getAttribute('data-who');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-expanded', 'false');
+    function words(r) { var v = +r.sel.value; var one = r.sel.options[0].text.replace(/^\d+\s*/, ''), many = r.sel.options[r.sel.options.length - 1].text.replace(/^\d+\s*/, ''); return v + ' ' + (v === 1 ? one : many); }
+    function sync() { trigger.firstChild.textContent = rows.map(words).join(' · '); }
+    sels.forEach(function (s) { s.addEventListener('change', sync); });
+    trigger.addEventListener('click', function () {
+      if (shown && shown.anchor === trigger) { closePop(true); return; }
+      openPop(pop, trigger);
+      var first = pop.querySelector('.step-btn:not(:disabled)');
+      if (first) first.focus();
+    });
+    box.querySelector('.who-fallback').replaceWith(trigger);
+    sync();
+  });
+
+  // Photo gallery: a counter ("2 / 5") and previous / next buttons next to the snapping row of photos.
+  document.querySelectorAll('[data-gallery]').forEach(function (g) {
+    var track = g.querySelector('.gal-track');
+    var slides = [].slice.call(track.children);
+    var count = g.querySelector('.gal-count');
+    var prev = g.querySelector('.gal-btn.prev');
+    var next = g.querySelector('.gal-btn.next');
+    function current() {
+      var left = track.scrollLeft, best = 0, gap = Infinity;
+      slides.forEach(function (s, i) { var d = Math.abs(s.offsetLeft - track.offsetLeft - left); if (d < gap) { gap = d; best = i; } });
+      return best;
+    }
+    function update() {
+      var i = current();
+      var atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+      if (count) count.textContent = (atEnd ? slides.length : i + 1) + ' / ' + slides.length;
+      if (prev) prev.disabled = track.scrollLeft <= 4;
+      if (next) next.disabled = atEnd;
+    }
+    function go(dir) {
+      var i = Math.min(slides.length - 1, Math.max(0, current() + dir));
+      track.scrollTo({ left: slides[i].offsetLeft - track.offsetLeft, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+    track.addEventListener('scroll', function () { requestAnimationFrame(update); }, { passive: true });
+    if (prev) prev.addEventListener('click', function () { go(-1); });
+    if (next) next.addEventListener('click', function () { go(1); });
+    window.addEventListener('resize', update);
+    update();
+  });
+
+  // Phone menu: tapping the dimmed page behind it closes it too.
+  document.addEventListener('click', function (ev) {
+    var open = document.querySelector('details[data-menu][open]');
+    if (open && ev.target === open) open.open = false;
+  });
+
+  // ==== staff bot (phase 2) ====
+  // Press "/" (when no field has focus) to jump to the booking search in the staff menu.
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== '/' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var t = ev.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    var boxes = document.querySelectorAll('.staff-search input');
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].offsetParent !== null) { ev.preventDefault(); boxes[i].focus(); return; }
+    }
+  });
+  // ==== end staff bot (phase 2) ====
 })();

@@ -30,6 +30,12 @@ final class Accounts
         }
     }
 
+    /** A phone number is 7 to 15 digits, with an optional + and with spaces, dashes, dots or brackets allowed. */
+    public static function phoneOk(string $phone): bool
+    {
+        return preg_match('/^\+?\d{7,15}$/', (string) preg_replace('/[\s().-]+/', '', $phone)) === 1;
+    }
+
     /** @return array{accountId:string} */
     public function register(array $b, string $ip): array
     {
@@ -37,8 +43,8 @@ final class Accounts
         $email = strtolower(trim((string) ($b['email'] ?? '')));
         $name = trim((string) ($b['fullName'] ?? ''));
         $phone = trim((string) ($b['phone'] ?? ''));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 160 || $name === '' || mb_strlen($name) > 120 || $phone === '' || strlen($phone) > 40) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'Enter a valid email, your full name and a phone number.');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 160 || $name === '' || mb_strlen($name) > 120 || !self::phoneOk($phone) || strlen($phone) > 40) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'Enter a valid email, your full name and a mobile number like 0917 123 4567.');
         }
         self::checkPassword((string) ($b['password'] ?? ''), $email);
         $id = Uuid::v4();
@@ -117,8 +123,8 @@ final class Accounts
     {
         $name = trim($name);
         $phone = trim($phone);
-        if ($name === '' || mb_strlen($name) > 120 || $phone === '' || strlen($phone) > 40) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'Enter your full name and a phone number.');
+        if ($name === '' || mb_strlen($name) > 120 || !self::phoneOk($phone) || strlen($phone) > 40) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'Enter your full name and a mobile number like 0917 123 4567.');
         }
         Db::call($this->pdo, 'usp_account_updateProfile', ['account_id' => $accountId, 'full_name' => $name, 'phone' => $phone, 'marketing_consent' => $marketing ? 1 : 0]);
     }
@@ -214,9 +220,15 @@ final class Accounts
         }
         $out = [];
         foreach (Db::call($this->pdo, 'usp_account_labels', ['ids' => json_encode($ids)])->fetchAll() as $a) {
-            $out[$a['account_id']] = $a['full_name'] . ' (' . $a['role'] . ')';
+            $out[$a['account_id']] = $a['full_name'] . ' (' . (function_exists('staff_roles') ? (staff_roles()[$a['role']] ?? ucfirst($a['role'])) : $a['role']) . ')';
         }
         return $out;
+    }
+
+    /** Names for people lists: account id => "Full name". Unknown ids are left out. */
+    public function names(array $ids): array
+    {
+        return array_map(fn (string $l) => preg_replace('/ \([^()]*\)$/', '', $l), $this->labels($ids));
     }
 
     public function dropSessions(string $accountId): void

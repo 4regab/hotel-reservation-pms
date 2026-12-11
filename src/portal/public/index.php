@@ -78,9 +78,13 @@ $router->add('GET', '/rooms', $web(PublicSite::rooms(...)));
 $router->add('GET', '/rooms/{slug}', $web(PublicSite::room(...)));
 $router->add('GET', '/search', $web(PublicSite::search(...)));
 $router->add('POST', '/book', $web(PublicSite::bookStart(...)));
+$router->add('GET', '/book', $web(PublicSite::bookBack(...)));
+$router->add('GET', '/book/details', $web(PublicSite::bookDetails(...)));
 $router->add('POST', '/book/hold', $web(PublicSite::bookHold(...)));
+$router->add('GET', '/book/hold', $web(PublicSite::bookBack(...)));
 $router->add('GET', '/book/pay/{id}', $web(PublicSite::pay(...)));
 $router->add('POST', '/book/pay/{id}', $web(PublicSite::startPayment(...)));
+$router->add('GET', '/availability/sold-out', $web(PublicSite::soldOut(...)));
 $router->add('GET', '/book/confirmation/{id}', $web(PublicSite::confirmation(...)));
 $router->add('GET', '/book/status/{id}', $web(PublicSite::status(...)));
 $router->add('GET', '/mock/paymongo/checkout/{id}', $web(PublicSite::mockCheckout(...)));
@@ -90,6 +94,7 @@ $router->add('POST', '/login', $web(PublicSite::loginPost(...)));
 $router->add('POST', '/logout', $web(PublicSite::logout(...)));
 $router->add('GET', '/register', $web(PublicSite::register(...)));
 $router->add('POST', '/register', $web(PublicSite::registerPost(...)));
+$router->add('GET', '/privacy', $web(PublicSite::privacyNotice(...)));
 $router->add('GET', '/forgot-password', $web(PublicSite::forgot(...)));
 $router->add('POST', '/forgot-password', $web(PublicSite::forgotPost(...)));
 $router->add('GET', '/reset-password', $web(PublicSite::reset(...)));
@@ -99,6 +104,7 @@ $router->add('GET', '/account', $web(GuestSite::account(...)));
 $router->add('GET', '/account/bookings/{id}', $web(GuestSite::booking(...)));
 $router->add('POST', '/account/bookings/{id}/cancel', $web(GuestSite::cancel(...)));
 $router->add('GET', '/account/bookings/{id}/confirmation', $web(GuestSite::confirmationDoc(...)));
+$router->add('GET', '/account/bookings/{id}/calendar', $web(GuestSite::calendar(...)));
 $router->add('GET', '/account/bookings/{id}/receipt', $web(GuestSite::receipt(...)));
 $router->add('GET', '/account/profile', $web(GuestSite::profile(...)));
 $router->add('POST', '/account/profile', $web(GuestSite::profilePost(...)));
@@ -152,5 +158,10 @@ $router->add('POST', '/internal/events', fn ($r) => (new EventConsumer($db()))->
 
 // ---- public API gateway (/v1/...)
 (new Gateway($auth, $limit))->register($router);
+
+// ---- anything else: a friendly page for browsers (must stay last so every real route above wins)
+foreach (['/{a}', '/{a}/{b}', '/{a}/{b}/{c}', '/{a}/{b}/{c}/{d}', '/{a}/{b}/{c}/{d}/{e}'] as $pattern) {
+    $router->add('GET', $pattern, $web(PublicSite::notFound(...)));
+}
 
 App::run($router);

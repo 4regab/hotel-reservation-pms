@@ -42,7 +42,7 @@ final class Oversight
         $rows = array_slice($rows, 0, 200);
         $labels = $this->accounts->labels(array_column($rows, 'actorId'));
         foreach ($rows as &$r) {
-            $r['actorLabel'] = $labels[$r['actorId']] ?? $r['actorId'];
+            $r['actorLabel'] = $labels[$r['actorId']] ?? ($r['actorId'] === 'system' ? 'The system' : 'Unknown or removed account');
             $r['detail'] = is_string($r['detail'] ?? null) ? json_decode($r['detail'], true) : ($r['detail'] ?? null);
         }
         return ['entries' => $rows, 'unavailable' => $unavailable];
@@ -66,6 +66,8 @@ final class Oversight
             if ($svc !== 'portal' && $ok) {
                 try {
                     $outbox[$svc] = Peer::ok('portal', $svc, 'GET', '/internal/ops/outbox', $actor);
+                    // An event that was queued a moment ago and has not been tried yet is normal. Only flag one that has failed or waited a while.
+                    $outbox[$svc]['stuck'] = array_values(array_filter($outbox[$svc]['stuck'] ?? [], fn ($s) => (int) $s['attempts'] > 0 || $s['status'] !== 'PENDING' || strtotime($s['createdAt'] . ' UTC') < time() - 120));
                 } catch (ApiException) {
                     $outbox[$svc] = null;
                 }

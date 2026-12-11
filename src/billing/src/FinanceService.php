@@ -25,7 +25,7 @@ final class FinanceService
         $to = Dates::isDate((string) ($q['to'] ?? '')) ? (string) $q['to'] : Dates::manilaToday();
         $from = Dates::isDate((string) ($q['from'] ?? '')) ? (string) $q['from'] : (new \DateTimeImmutable($to))->modify('-' . ($defaultDays - 1) . ' days')->format('Y-m-d');
         if ($to < $from || (strtotime($to) - strtotime($from)) / 86400 > 400) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'from/to must be dates, to not before from, at most 400 days apart');
+            throw new ApiException(422, 'INVALID_REQUEST', 'Choose dates where "To" is on or after "From", at most 400 days apart.');
         }
         return [$from, $to];
     }
@@ -78,10 +78,13 @@ final class FinanceService
         return Tx::run($this->pdo, function () use ($refundId, $note, $user, $ip): array {
             $r = Db::call($this->pdo, 'usp_refund_getForUpdate', ['refund_id' => $refundId])->fetch() ?: throw new ApiException(404, 'NOT_FOUND');
             RefundPolicy::assertCanApprove($user['role'], $user['accountId'], $r['requested_by']);
-            if ($r['status'] !== 'REQUESTED') {
+            // A refund a manager already took (approved, being sent) cannot be rejected any more.
+            if ($r['status'] !== 'REQUESTED' || $r['approval'] !== 'PENDING') {
                 throw new ApiException(409, 'REFUND_NOT_PENDING', 'This refund was already decided');
             }
-            Db::call($this->pdo, 'usp_refund_reject', ['refund_id' => $refundId, 'approved_by' => $user['accountId'], 'note' => $note]);
+            if ((int) Db::call($this->pdo, 'usp_refund_reject', ['refund_id' => $refundId, 'approved_by' => $user['accountId'], 'note' => $note])->fetchColumn() !== 1) {
+                throw new ApiException(409, 'REFUND_NOT_PENDING', 'This refund was already decided');
+            }
             Audit::record($this->pdo, $user, 'refund.rejected', 'refund', $refundId, ['note' => $note], $ip);
             return [200, ['refundId' => $refundId, 'status' => 'REJECTED']];
         });
@@ -95,6 +98,7 @@ final class FinanceService
         }
         $rid = $reservation['reservationId'];
         return Tx::run($this->pdo, function () use ($reservation, $rid, $method, $user, $ip): array {
+            Db::call($this->pdo, 'usp_payment_lockReservation', ['reservation_id' => $rid]);   // one payment of this booking at a time
             if (Db::call($this->pdo, 'usp_payment_hasCapturedForUpdate', ['reservation_id' => $rid])->fetchColumn() !== false) {
                 throw new ApiException(409, 'ALREADY_PAID', 'This reservation already has a captured payment');
             }
@@ -150,14 +154,26 @@ final class FinanceService
         return ['rows' => $rows, 'count' => count($rows), 'total' => $total];
     }
 
-    public function requestExport(string $from, string $to, array $user, ?string $ip): array
+    /** @param ?callable(list<string>):array<string,string> $codes looks up booking codes by reservation id (the seed script passes its own) */
+    public function requestExport(string $from, string $to, array $user, ?string $ip, ?callable $codes = null): array
     {
         if (!Dates::isDate($from) || !Dates::isDate($to) || $to < $from || (strtotime($to) - strtotime($from)) / 86400 > 92 || $to >= Dates::manilaToday()) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'Pick closed days only (before today), at most 93 days');
+            throw new ApiException(422, 'INVALID_REQUEST', 'Pick days that have ended (before today), at most 93 days, with "To" on or after "From".');
+        }
+        // The same days must not be exported twice: the same payments would be posted to the ledger twice. (Looks at the 50 newest exports.)
+        foreach (Db::call($this->pdo, 'usp_export_list')->fetchAll() as $e) {
+            if (in_array($e['status'], ['REQUESTED', 'APPROVED'], true) && $e['periodFrom'] <= $to && $e['periodTo'] >= $from) {
+                throw new ApiException(409, 'EXPORT_OVERLAP', 'Some of these days are already in export ' . $e['batchRef'] . ' (' . ($e['status'] === 'APPROVED' ? 'approved' : 'waiting for approval') . '). Pick days that are not in an earlier export.');
+            }
         }
         $lines = $this->exportLines($from, $to);
+        $byId = $codes === null || $lines['rows'] === [] ? [] : $codes(array_values(array_unique(array_column($lines['rows'], 3))));
+        foreach ($lines['rows'] as &$row) {
+            $row[] = $byId[$row[3]] ?? '';   // booking_code, the last column, so older readers of the file keep their column positions
+        }
+        unset($row);
         $batch = 'HLX-' . str_replace('-', '', $from) . '-' . strtoupper(bin2hex(random_bytes(3)));
-        $header = ['line_id', 'date', 'type', 'reservation_ref', 'method', 'provider_reference', 'amount_php', 'currency'];
+        $header = ['line_id', 'date', 'type', 'reservation_ref', 'method', 'provider_reference', 'amount_php', 'currency', 'booking_code'];
         $csv = Csv::write([$header, ...array_map(fn ($r) => $r, $lines['rows'])]);
         $id = Uuid::v4();
         Db::call($this->pdo, 'usp_export_insert', [
@@ -174,9 +190,9 @@ final class FinanceService
         return [200, ['exports' => array_map(fn ($r) => ['rowCount' => (int) $r['rowCount'], 'totalMinor' => (int) $r['totalMinor'], 'downloads' => (int) $r['downloads']] + $r, $rows)]];
     }
 
-    public function decideExport(string $id, bool $approve, array $user, ?string $ip): array
+    public function decideExport(string $id, bool $approve, array $user, ?string $ip, string $note = ''): array
     {
-        return Tx::run($this->pdo, function () use ($id, $approve, $user, $ip): array {
+        return Tx::run($this->pdo, function () use ($id, $approve, $user, $ip, $note): array {
             $e = Db::call($this->pdo, 'usp_export_getForUpdate', ['export_id' => $id])->fetch() ?: throw new ApiException(404, 'NOT_FOUND');
             if ($e['status'] !== 'REQUESTED') {
                 throw new ApiException(409, 'ILLEGAL_TRANSITION', 'This export was already decided');
@@ -185,7 +201,7 @@ final class FinanceService
                 throw new ApiException(403, 'SELF_APPROVAL', 'An export must be approved by someone other than the person who requested it');
             }
             Db::call($this->pdo, 'usp_export_decide', ['export_id' => $id, 'status' => $approve ? 'APPROVED' : 'REJECTED', 'approved_by' => $user['accountId']]);
-            Audit::record($this->pdo, $user, $approve ? 'export.approved' : 'export.rejected', 'export', $id, ['batch' => $e['batch_ref']], $ip);
+            Audit::record($this->pdo, $user, $approve ? 'export.approved' : 'export.rejected', 'export', $id, ['batch' => $e['batch_ref']] + (!$approve && $note !== '' ? ['note' => $note] : []), $ip);
             return [200, ['exportId' => $id, 'status' => $approve ? 'APPROVED' : 'REJECTED']];
         });
     }

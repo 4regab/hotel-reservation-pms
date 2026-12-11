@@ -57,10 +57,14 @@ final class OtaService
         $start = (string) ($b['startDate'] ?? '');
         $end = (string) ($b['endDate'] ?? '');
         $qty = $b['quantity'] ?? null;
-        if (!Dates::isDate($start) || !Dates::isDate($end) || $end <= $start || $start < Dates::manilaToday() || count(Dates::nights($start, $end)) > 90
-            || !is_int($qty) || $qty < 1 || $qty > 45 || !Uuid::isValid($type) || $this->repo->roomType($type) === null
-            || !$this->partnerActive($partner)) {
-            throw new ApiException(422, 'INVALID_REQUEST', 'partnerId, roomTypeId, a future date range (max 90 nights) and a quantity of 1 to 45 are required');
+        if (!Uuid::isValid($type) || $this->repo->roomType($type) === null || !$this->partnerActive($partner)) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'Choose a partner and a room type.');
+        }
+        if (!Dates::isDate($start) || !Dates::isDate($end) || $end <= $start || $start < Dates::manilaToday() || count(Dates::nights($start, $end)) > 90) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'Choose dates from today on. "Until" must be after "From", and the range at most 90 nights.');
+        }
+        if (!is_int($qty) || $qty < 1 || $qty > 45) {
+            throw new ApiException(422, 'INVALID_REQUEST', 'Enter 1 to 45 rooms per night.');
         }
         $id = Uuid::v4();
         Db::call($this->pdo, 'usp_ota_insertAllotment', ['allotment_id' => $id, 'partner_id' => $partner, 'room_type_id' => $type, 'start_date' => $start, 'end_date' => $end, 'quantity' => $qty, 'requested_by' => $user['accountId']]);

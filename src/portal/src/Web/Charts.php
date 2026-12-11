@@ -45,7 +45,7 @@ final class Charts
             $bh = $max > 0 ? $ph * min(1, (float) $bar['value'] / $max) : 0;
             $x = $l + $slot * $i + ($slot - $bw) / 2;
             $y = $t + $ph - $bh;
-            $svg .= '<rect x="' . round($x, 1) . '" y="' . round($y, 1) . '" width="' . round($bw, 1) . '" height="' . round($bh, 1) . '" rx="2" fill="' . (!empty($bar['muted']) ? $mutedColor : $color) . '"><title>' . e($bar['label'] . ': ' . $fmt((float) $bar['value']) . (isset($bar['note']) ? ' (' . $bar['note'] . ')' : '')) . '</title></rect>';
+            $svg .= '<rect x="' . round($x, 1) . '" y="' . round($y, 1) . '" width="' . round($bw, 1) . '" height="' . round($bh, 1) . '" rx="2" fill="' . (!empty($bar['muted']) ? $mutedColor : $color) . '"><title>' . e(self::longLabel($bar['label']) . ': ' . $fmt((float) $bar['value']) . (isset($bar['note']) ? ' (' . $bar['note'] . ')' : '')) . '</title></rect>';
             if ($i % $every === 0) {
                 $svg .= '<text x="' . round($x + $bw / 2, 1) . '" y="' . ($h - 14) . '" text-anchor="middle" font-size="12" fill="#454f6e">' . e(self::shortLabel($bar['label'])) . '</text>';
             }
@@ -88,6 +88,13 @@ final class Charts
 
     private static function shortLabel(string $label): string
     {
-        return preg_match('/^\d{4}-(\d{2})-(\d{2})$/', $label, $m) ? (int) $m[2] . '/' . (int) $m[1] : $label;
+        // A date reads as "12 Nov" like everywhere else in the app (never 12/11, which means two different days to two readers).
+        return preg_match('/^\d{4}-(\d{2})-(\d{2})$/', $label, $m) ? (int) $m[2] . ' ' . (new \DateTimeImmutable($label))->format('M') : $label;
+    }
+
+    /** The full date for the hover text of a bar, in the same style as the rest of the app. */
+    private static function longLabel(string $label): string
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $label) ? \Portal\Fmt::date($label) : $label;
     }
 }

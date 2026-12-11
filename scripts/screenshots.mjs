@@ -20,8 +20,12 @@ for (const [w, h, name] of widths) {
     await page.goto(base + '/login');
     await page.fill('#f-email', login[0]);
     await page.fill('#f-password', login[1]);
-    if (login[2]) await page.fill('#f-otp', login[2]);
     await Promise.all([page.waitForNavigation(), page.click('button:has-text("Sign in"):not(header *)')]);
+    // Staff sign-in has a second step that asks only for the 6-digit code (no second password).
+    if (login[2] && await page.locator('#f-otp').count()) {
+      await page.fill('#f-otp', login[2]);
+      await Promise.all([page.waitForNavigation(), page.click('button:has-text("Continue"):not(header *)')]);
+    }
   }
   for (const p of args) {
     const res = await page.goto(base + p, { waitUntil: 'networkidle' });

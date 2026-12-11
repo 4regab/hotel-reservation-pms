@@ -84,9 +84,14 @@ check($s2 === 403 && $d2['error']['code'] === 'SELF_APPROVAL', 'a manager cannot
 [$s] = $as('manager2', 'billing', 'POST', "/internal/refunds/{$d['refundId']}/approve", []);
 check($s === 200, 'a different manager can');
 
-$yd = (new DateTimeImmutable(Lib\Dates::manilaToday()))->modify('-1 day')->format('Y-m-d');
-[$s, $d] = $as('cashier', 'billing', 'POST', '/internal/exports', ['from' => $yd, 'to' => $yd]);
+// A day that is already in an earlier export is refused, so walk back from 20 days ago to a day nobody exported yet.
+for ($back = 20, $s = 0; $back < 80 && $s !== 201; $back++) {
+    $yd = (new DateTimeImmutable(Lib\Dates::manilaToday()))->modify("-{$back} day")->format('Y-m-d');
+    [$s, $d] = $as('cashier', 'billing', 'POST', '/internal/exports', ['from' => $yd, 'to' => $yd]);
+}
 check($s === 201, 'cashier prepares an accounting export');
+[$s2, $d2] = $as('cashier', 'billing', 'POST', '/internal/exports', ['from' => $yd, 'to' => $yd]);
+check($s2 === 409 && $d2['error']['code'] === 'EXPORT_OVERLAP', 'the same day cannot be exported twice');
 $xid = $d['exportId'];
 [$s] = $as('cashier', 'billing', 'GET', "/internal/exports/{$xid}/download");
 check($s === 409, 'an unapproved export cannot be downloaded');
@@ -95,7 +100,7 @@ check($s === 403, 'a cashier cannot approve an export');
 [$s] = $as('manager', 'billing', 'POST', "/internal/exports/{$xid}/approve", []);
 check($s === 200, 'a manager approves');
 [$s, $d] = $as('cashier', 'billing', 'GET', "/internal/exports/{$xid}/download");
-check($s === 200 && str_starts_with($d['csv'], 'line_id,date,type,reservation_ref,method,provider_reference,amount_php,currency'), 'now it downloads as CSV');
+check($s === 200 && str_starts_with($d['csv'], 'line_id,date,type,reservation_ref,method,provider_reference,amount_php,currency,booking_code'), 'now it downloads as CSV');
 check(hash('sha256', $d['csv']) === admin('billing')->query("SELECT checksum FROM accounting_export WHERE export_id = '{$xid}'")->fetchColumn(), 'and matches its checksum');
 
 // ---- OTA: a partner booking can only use a reserved allotment
