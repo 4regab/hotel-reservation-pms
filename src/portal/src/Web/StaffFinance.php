@@ -113,6 +113,10 @@ final class StaffFinance
         } elseif ($tab === 'refunds') {
             $status = in_array($c->q('status'), ['REQUESTED', 'COMPLETED', 'REJECTED'], true) ? $c->q('status') : '';
             $all = $c->svc('billing', 'GET', '/internal/refunds' . ($status !== '' ? '?status=' . $status : ''))['refunds'];
+            // Requests still to decide come first, then sent refunds (latest sent on top), then declined ones.
+            // Billing lists newest-asked first, so within a group that order stays when there is no sent time.
+            $rank = ['REQUESTED' => 0, 'COMPLETED' => 1, 'REJECTED' => 2];
+            usort($all, fn ($a, $b) => [$rank[$a['status']] ?? 3, (string) ($b['completedAt'] ?? '')] <=> [$rank[$b['status']] ?? 3, (string) ($a['completedAt'] ?? '')]);
             $per = 50;
             $page = max(1, min((int) ceil(max(1, count($all)) / $per), (int) $c->q('page', '1')));
             $slice = array_slice($all, ($page - 1) * $per, $per);
