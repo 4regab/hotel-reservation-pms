@@ -161,6 +161,7 @@ $profile = $staff ? '/staff/account' : '/account/profile';
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/rooms">Rooms and suites</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/search">Book a room</a></li>
         <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="<?= $role === 'guest' ? '/account/privacy' : '/login?next=/account/privacy' ?>">Your data and privacy</a></li>
+        <li><a class="inline-flex min-h-11 items-center hover:text-white hover:underline" href="/staff/login">Staff sign in</a></li>
       </ul>
     </div>
   </div>

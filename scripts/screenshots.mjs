@@ -17,7 +17,8 @@ for (const [w, h, name] of widths) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
   const page = await ctx.newPage();
   if (login) {
-    await page.goto(base + '/login');
+    // Staff (with a code) sign in on their own page; guests use /login.
+    await page.goto(base + (login[2] ? '/staff/login' : '/login'));
     await page.fill('#f-email', login[0]);
     await page.fill('#f-password', login[1]);
     if (login[2]) await page.fill('#f-otp', login[2]);
