@@ -33,8 +33,9 @@ $roles = ['reception' => 'Reception', 'housekeeping' => 'Housekeeping', 'mainten
           <td data-label="Last sign-in" class="whitespace-nowrap"><?= e($a['last_login_at'] ? dt($a['last_login_at']) : 'never') ?></td>
           <td class="cell-action">
             <?php if (!$self) { ?>
-            <details class="w-full lg:w-auto lg:text-left"><summary class="btn btn-secondary btn-sm cursor-pointer">Actions<span class="sr-only"> for <?= $nm ?></span></summary>
-              <div class="mt-2 grid gap-2 rounded-lg border border-ink-200 bg-white p-3 text-left lg:w-72">
+            <?php // A menu that opens over the rows below, like the housekeeping More menu, instead of making its own row taller. Escape or a click outside closes it. ?>
+            <details class="more text-left" data-menu="more"><summary class="btn btn-secondary btn-sm cursor-pointer">Actions<span class="sr-only"> for <?= $nm ?></span></summary>
+              <div class="more-pop w-72 max-w-[calc(100vw-3rem)] gap-2 p-3 text-left">
                 <?php if ($staff) { ?>
                   <?= form_open($c, '/staff/admin/users/' . $a['account_id'] . '/role', 'grid gap-1') . back_field() ?><input type="hidden" name="name" value="<?= $nm ?>"><input type="hidden" name="from" value="<?= e($a['role']) ?>"><label class="label" for="r-<?= e($a['account_id']) ?>">Role</label>
                     <div class="flex gap-2"><select class="input" id="r-<?= e($a['account_id']) ?>" name="role"><?php foreach ($roles as $k => $l) { ?><option value="<?= e($k) ?>"<?= $a['role'] === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php } ?></select><button class="btn btn-secondary">Change</button></div></form>

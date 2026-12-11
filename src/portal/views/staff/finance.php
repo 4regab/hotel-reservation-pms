@@ -1,8 +1,16 @@
 <?php /** @var Portal\Web\Ctx $c @var string $tab @var string $from @var string $to @var string $me @var string $error */
 $mgr = $c->role() === 'manager';
 $tabs = ['payments' => 'Payments', 'refunds' => 'Refunds', 'exports' => 'Accounting exports'];
-$refundWord = ['REQUESTED' => 'Waiting for a manager', 'COMPLETED' => 'Sent', 'REJECTED' => 'Declined'];
-$refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJECTED' => 'badge-slate']; ?>
+// A manager decides refunds, so for them a request is "to decide", not "waiting for a manager".
+$refundWord = ['REQUESTED' => $mgr ? 'To decide' : 'Waiting for a manager', 'COMPLETED' => 'Sent', 'REJECTED' => 'Declined'];
+$refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJECTED' => 'badge-slate'];
+// The same two decisions as on the Approvals page, on this page too. Both come back here afterwards (back_field), so the filter stays.
+// The decline reason sits in a small panel that opens over the rows below, so the row does not grow.
+$approveBtn = fn (array $r, string $who) => form_open($c, '/staff/approvals/refunds/' . $r['refundId'] . '/approve', 'inline', 'data-confirm="' . e('Send ' . php_money($r['amountMinor']) . ' back' . $who . '?') . '"') . back_field()
+    . '<button class="btn btn-primary btn-sm">Approve<span class="sr-only"> refund of ' . e(php_money($r['amountMinor'])) . $who . '</span></button></form>';
+$declineBtn = fn (array $r) => '<details class="more text-left" data-menu="more"><summary class="btn btn-secondary btn-sm cursor-pointer">Decline&hellip;</summary><div class="more-pop w-72 max-w-[calc(100vw-3rem)] gap-2 p-3">'
+    . form_open($c, '/staff/approvals/refunds/' . $r['refundId'] . '/reject', 'grid gap-2') . back_field()
+    . '<label class="label" for="n-' . e($r['refundId']) . '">Reason</label><input class="input" id="n-' . e($r['refundId']) . '" name="note" required maxlength="200"><button class="btn btn-secondary btn-sm">Decline refund</button></form></div></details>'; ?>
 <div class="container-page max-w-6xl pb-4 pt-8 sm:pt-10">
   <h1 class="page-title">Payments</h1>
   <nav aria-label="Payments sections" class="tabs mt-4"><?php foreach ($tabs as $k => $l) { ?><a class="tab" href="/staff/finance?tab=<?= e($k) ?>" <?= $tab === $k ? 'aria-current="page"' : '' ?>><?= e($l) ?></a><?php } ?></nav>
@@ -38,15 +46,15 @@ $refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJEC
           <td data-label="Date" class="whitespace-nowrap"><?= e(d($p['day'])) ?></td>
           <td data-label="How"><?= e(staff_method($p['method'], $p['provider'])) ?><?php if (!str_starts_with((string) $p['providerPaymentId'], 'onsite-')) { ?><p class="max-w-48 truncate font-mono text-xs text-ink-600" title="<?= e($p['providerPaymentId']) ?>"><?= e($p['providerPaymentId']) ?></p><?php } ?></td>
           <td data-label="Amount" class="num whitespace-nowrap font-semibold"><?= e(php_money($p['amountMinor'])) ?></td>
-          <td data-label="Status"><div class="flex flex-wrap gap-1"><?= badge($p['status']) ?><?php if ($p['refundStatus']) { ?><span class="badge badge-amber">Refund: <?= e(strtolower($refundWord[$p['refundStatus']] ?? $p['refundStatus'])) ?></span><?php } ?><?= $p['reconciledAt'] ? '<span class="badge badge-slate">Matched</span>' : ($open ? '<span class="badge badge-amber">Not matched</span>' : '') ?></div></td>
+          <td data-label="Status"><div class="flex flex-wrap gap-1"><?= badge($p['status']) ?><?php if ($p['refundStatus']) { ?><span class="badge badge-amber">Refund: <?= e($mgr && $p['refundStatus'] === 'REQUESTED' ? 'requested' : strtolower($refundWord[$p['refundStatus']] ?? $p['refundStatus'])) ?></span><?php } ?><?= $p['reconciledAt'] ? '<span class="badge badge-slate">Matched</span>' : ($open ? '<span class="badge badge-amber">Not matched</span>' : '') ?></div></td>
           <td class="cell-action">
             <?php if ($open) { echo form_open($c, '/staff/finance/reconcile/' . $p['paymentId'], 'inline') . back_field() . '<button class="btn btn-secondary btn-sm">Match<span class="sr-only"> payment ' . e($code) . '</span></button></form>'; } ?>
             <?php if ($p['status'] === 'CAPTURED' && !$p['refundStatus']) { ?><details><summary class="btn btn-ghost btn-sm cursor-pointer">Refund<span class="sr-only"> for <?= e($code) ?></span></summary>
-              <?= form_open($c, '/staff/finance/refunds', 'mt-2 w-full space-y-2 rounded-lg border border-ink-200 bg-white p-3 sm:w-72', 'data-confirm="Ask a manager to approve a refund of {amount} for booking ' . e($code) . '?"') . back_field() ?>
+              <?= form_open($c, '/staff/finance/refunds', 'mt-2 w-full space-y-2 rounded-lg border border-ink-200 bg-white p-3 sm:w-72', 'data-confirm="' . ($mgr ? 'Request a refund of {amount} for booking ' . e($code) . '? Another manager approves it.' : 'Ask a manager to approve a refund of {amount} for booking ' . e($code) . '?') . '"') . back_field() ?>
                 <input type="hidden" name="paymentId" value="<?= e($p['paymentId']) ?>">
                 <?= field('Amount (PHP)', 'amount', 'text', '', 'required inputmode="decimal" placeholder="Up to ' . e(number_format($p['amountMinor'] / 100, 2)) . '"') ?>
                 <?= select_field('Reason', 'reason', ['' => 'Choose a reason', 'GOODWILL' => 'Goodwill', 'OVERCHARGE' => 'Overcharge', 'DUPLICATE_PAYMENT' => 'Duplicate payment', 'SERVICE_ISSUE' => 'Service issue'], '', 'required') ?>
-                <button class="btn btn-primary btn-sm w-full">Ask manager to approve</button></form></details><?php } ?>
+                <button class="btn btn-primary btn-sm w-full"><?= $mgr ? 'Request refund' : 'Ask manager to approve' ?></button></form></details><?php } ?>
           </td></tr>
       <?php } ?></tbody></table></div>
     <?php $payPages = (int) ceil(max(1, $payTotal) / $per); $payLink = fn (int $pg) => '/staff/finance?' . http_build_query(array_filter(['tab' => 'payments', 'from' => $from, 'to' => $to, 'show' => $show, 'bq' => $bq, 'page' => $pg > 1 ? $pg : null], fn ($v) => $v !== null && $v !== '')); ?>
@@ -55,10 +63,10 @@ $refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJEC
   <?php } else { ?><div class="mt-4"><?= staff_empty('No payments in this range.') ?></div><?php } ?>
 
 <?php } elseif ($tab === 'refunds') {
-    $chips = ['' => 'All', 'REQUESTED' => 'Waiting for a manager', 'COMPLETED' => 'Sent', 'REJECTED' => 'Declined'];
+    $chips = ['' => 'All', 'REQUESTED' => $refundWord['REQUESTED'], 'COMPLETED' => 'Sent', 'REJECTED' => 'Declined'];
     $pages = (int) ceil(max(1, $refundTotal) / $per);
     $link = fn (string $st, int $pg) => '/staff/finance?tab=refunds' . ($st !== '' ? '&status=' . $st : '') . ($pg > 1 ? '&page=' . $pg : ''); ?>
-  <p class="mt-4 text-sm text-ink-600">A refund request is approved by a manager who did not ask for it. Cashiers cannot approve their own requests.</p>
+  <p class="mt-4 text-sm text-ink-600"><?= $mgr ? 'Approve or decline each request here or on the Approvals page. A refund you asked for yourself is decided by another manager.' : 'A refund request is approved by a manager who did not ask for it. Cashiers cannot approve their own requests.' ?></p>
   <nav aria-label="Filter refunds" class="tabs mt-4"><?php foreach ($chips as $k => $l) { ?><a class="tab" href="<?= e($link($k, 1)) ?>" <?= $status === $k ? 'aria-current="page"' : '' ?>><?= e($l) ?></a><?php } ?></nav>
   <?php if ($refunds) { ?><div class="table-wrap mt-4"><table class="table table-stack"><caption class="sr-only">Refunds</caption>
     <thead><tr><th scope="col">Booking</th><th scope="col">Asked</th><th scope="col" class="num">Amount</th><th scope="col">Reason</th><th scope="col">Asked by</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>
@@ -67,7 +75,11 @@ $refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJEC
       <td data-label="Asked" class="whitespace-nowrap"><?= e(dt($r['createdAt'])) ?></td>
       <td data-label="Amount" class="num whitespace-nowrap font-semibold"><?= e(php_money($r['amountMinor'])) ?><p class="text-xs font-normal text-ink-600">of <?= e(php_money($r['paymentMinor'])) ?></p></td><td data-label="Reason"><?= e(staff_reason($r['reason'])) ?></td>
       <td data-label="Asked by"><?= e($r['requestedBy'] === 'system' ? 'The system' : ($names[$r['requestedBy']] ?? 'Staff')) ?></td>
-      <td data-label="Status"><span class="badge <?= e($refundCls[$r['status']] ?? 'badge-slate') ?>"><?= e($refundWord[$r['status']] ?? $r['status']) ?></span><?php if ($r['completedAt']) { ?><p class="text-xs text-ink-600"><?= e(dt($r['completedAt'])) ?></p><?php } ?></td>
+      <td data-label="Status"><?php if ($mgr && $r['status'] === 'REQUESTED') {
+          // Billing refuses a refund approved by the person who asked for it, so a manager's own request waits for a second manager.
+          if ($r['requestedBy'] === $me) { ?><span class="badge badge-amber">Another manager decides</span><p class="text-xs text-ink-600">You asked for this one.</p><?php }
+          else { $who = $name !== '' ? ' to ' . $name . ' (' . $code . ')' : ''; ?><div class="flex flex-wrap items-center gap-2"><?= $approveBtn($r, $who) ?><?= $declineBtn($r) ?></div><?php }
+        } else { ?><span class="badge <?= e($refundCls[$r['status']] ?? 'badge-slate') ?>"><?= e($refundWord[$r['status']] ?? $r['status']) ?></span><?php if ($r['completedAt']) { ?><p class="text-xs text-ink-600"><?= e(dt($r['completedAt'])) ?></p><?php } ?><?php } ?></td>
       <td<?= ($r['decisionNote'] ?? '') !== '' ? ' data-label="Note"' : '' ?>><?= e($r['decisionNote'] ?? '') ?></td></tr><?php } ?></tbody></table></div>
     <p class="mt-3 text-sm text-ink-600">Showing <?= e(($page - 1) * $per + 1) ?> to <?= e(($page - 1) * $per + count($refunds)) ?> of <?= e($refundTotal) ?><?= $refundTotal >= 200 ? ' (the newest 200)' : '' ?>.
       <?php if ($page > 1) { ?><a class="link ml-2" href="<?= e($link($status, $page - 1)) ?>">Newer</a><?php } ?><?php if ($page < $pages) { ?><a class="link ml-2" href="<?= e($link($status, $page + 1)) ?>">Older</a><?php } ?></p>

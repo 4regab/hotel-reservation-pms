@@ -280,7 +280,11 @@
   .more { @apply relative inline-block align-middle; }
   .more > summary { list-style: none; }
   .more-pop { @apply absolute right-0 z-20 mt-1 flex w-52 flex-col gap-1 rounded-xl bg-white p-1.5 shadow-float ring-1 ring-ink-200; }
-  .more-pop .btn { @apply justify-start; }  .kpi-label { @apply text-xs font-medium leading-tight text-ink-600; }
+  .more-pop .btn { @apply justify-start; }
+  /* A table that scrolls sideways also clips anything below its last row, so a More menu on the last row was cut off
+     and gave the table a scroll bar. While a menu is open the table stops clipping and the menu lies over the page. */
+  .table-wrap:has(.more[open]) { overflow: visible; }
+  .kpi-label { @apply text-xs font-medium leading-tight text-ink-600; }
   .kpi-value { @apply mt-0.5 whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight text-ink-950; }
   .kpi-note { @apply mt-0.5 truncate text-xs text-ink-600; }
   .kpi-note.is-warn { @apply font-medium text-amber-900; }
@@ -480,7 +484,8 @@ body:has(details[data-menu="page"][open]) { overflow: hidden; }
   .pill-bar:not(.is-stack) .pill-seg { @apply rounded-full bg-transparent px-6 py-2.5 hover:bg-ink-50 focus-within:bg-ink-50; }
   .pill-bar:not(.is-stack) .pill-seg + .pill-seg::before { content: ""; @apply absolute left-0 top-3 bottom-3 w-px bg-ink-200; }
   .pill-bar:not(.is-stack) .pill-seg:hover::before, .pill-bar:not(.is-stack) .pill-seg:hover + .pill-seg::before, .pill-bar:not(.is-stack) .pill-seg:focus-within::before, .pill-bar:not(.is-stack) .pill-seg:focus-within + .pill-seg::before { opacity: 0; }
-  .pill-bar:not(.is-stack) .pill-go { @apply col-span-1 h-14 rounded-full px-8; }
+  /* The fields are taller than the button, so centre it in the row instead of letting it sit at the top. */
+  .pill-bar:not(.is-stack) .pill-go { @apply col-span-1 ml-2 h-14 self-center rounded-full px-8; }
   .gal-slide { flex-basis: calc(50% - 0.25rem); aspect-ratio: 3 / 2; }
 }
 @media (prefers-reduced-motion: no-preference) {

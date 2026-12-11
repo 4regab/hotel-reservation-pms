@@ -714,19 +714,41 @@
     });
   });
   // Housekeeping "Report a problem": open the panel on this page (no reload), pick the room and move focus to the form.
+  // Close, Cancel or Escape hide it again, clear the form and give focus back to the button that opened it.
+  var reportOpener = null;
+  function closeReport(panel) {
+    panel.hidden = true;
+    var form = panel.querySelector('form'); if (form) form.reset();
+    var back = reportOpener && document.contains(reportOpener) ? reportOpener : document.querySelector('a[data-report-room=""]');
+    reportOpener = null;
+    if (back) back.focus();
+    // A page opened at ?report= would show the panel again on reload; drop it from the address.
+    if (/[?&]report=/.test(location.search) && history.replaceState) history.replaceState(null, '', location.pathname + location.hash.replace('#report', ''));
+  }
   document.addEventListener('click', function (ev) {
-    var a = ev.target.closest && ev.target.closest('a[data-report-room]');
     var panel = document.getElementById('report');
-    if (!a || !panel) return;
+    if (!panel || !ev.target.closest) return;
+    if (ev.target.closest('a[data-report-close]')) { ev.preventDefault(); closeReport(panel); return; }
+    var a = ev.target.closest('a[data-report-room]');
+    if (!a) return;
     ev.preventDefault();
-    panel.hidden = false; panel.open = true;
+    var more = a.closest('details[data-menu="more"]');
+    // The link inside a More menu disappears when the menu closes, so focus returns to that menu's button.
+    reportOpener = more ? more.querySelector('summary') : a;
+    if (more) more.open = false;
+    panel.hidden = false;
     var sel = panel.querySelector('select[name="roomId"]');
     var id = a.getAttribute('data-report-room');
     if (sel && id && id !== '1') sel.value = id;
     panel.scrollIntoView({ block: 'start' });
     var why = panel.querySelector('textarea[name="reason"]');
     if (why) why.focus({ preventScroll: true });
-    var more = a.closest('details[data-menu="more"]'); if (more) more.open = false;
+  });
+  document.addEventListener('keydown', function (ev) {
+    var panel = document.getElementById('report');
+    // The date picker inside the panel handles Escape itself first (and marks it handled); only close when nothing else did.
+    if (ev.key !== 'Escape' || ev.defaultPrevented || !panel || panel.hidden || !panel.contains(document.activeElement)) return;
+    closeReport(panel);
   });
   // ==== end staff bot (phase 2) ====
 })();

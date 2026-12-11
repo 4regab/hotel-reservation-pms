@@ -4,7 +4,7 @@ $isFront = in_array($role, ['reception', 'manager'], true);
 [$homeHref, $homeLabel] = $role === 'cashier' ? ['/staff/finance', 'Payments'] : ['/staff/reception', 'Front desk'];
 $hasMoney = $receipt && ($receipt['payments'] || $receipt['refunds'] || $receipt['charges']);
 // A refund's state in words staff use.
-$refundWord = ['REQUESTED' => ['badge-amber', 'Waiting for a manager'], 'COMPLETED' => ['badge-green', 'Sent'], 'REJECTED' => ['badge-slate', 'Declined']];
+$refundWord = ['REQUESTED' => ['badge-amber', $role === 'manager' ? 'To decide on the Payments page' : 'Waiting for a manager'], 'COMPLETED' => ['badge-green', 'Sent'], 'REJECTED' => ['badge-slate', 'Declined']];
 $leavingEarly = $r['status'] === 'CHECKED_IN' && $r['checkOut'] > $today;
 $holdMin = $r['status'] === 'HELD' && $r['holdExpiresAt'] ? max(0, (int) ceil((strtotime($r['holdExpiresAt']) - time()) / 60)) : null; ?>
 <?php $nights = Portal\Fmt::nights($r['checkIn'], $r['checkOut']);
@@ -42,7 +42,7 @@ $balance = $folio && !$billOpening ? (int) $folio['balanceMinor'] : null; ?>
         </dl>
       </section>
 
-      <section class="card card-pad" aria-labelledby="m-h">
+      <section id="bill" class="card card-pad scroll-mt-20" aria-labelledby="m-h">
         <h2 id="m-h" class="text-base font-semibold">Money</h2>
         <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
           <?php if ($folio && !$billOpening) { ?>

@@ -157,6 +157,18 @@ final class StaffDashboard
                 $strip[] = ['Payments to match', $dash($pay === null ? null : count($pay)), '/staff/finance?show=open', $oldest !== '' ? 'oldest ' . $oldest : '', false];
                 $strip[] = ['Refunds waiting', $dash($ref === null ? null : count($ref)), '/staff/finance?tab=refunds&status=REQUESTED', 'for a manager', false];
                 $strip[] = ['Exports waiting', $dash($exp === null ? null : count($exp)), '/staff/finance?tab=exports', 'for a manager', false];
+                // Guests staying now, so a charge (minibar, laundry) is two clicks away: Open bill, then Add a charge.
+                // The first 8, soonest to leave first; View all and See the rest open the Guests staying page with everyone.
+                $staying = StaffFinance::guestsStaying($c, 8);
+                $stayRows = $staying === null ? null : array_map(fn ($s) => $row($s['r']['guestName'],
+                    $s['r']['code'] . ' · ' . $s['r']['roomTypeName'] . ($s['r']['quantity'] > 1 ? ' x ' . $s['r']['quantity'] : '') . ' · ' . StaffFinance::leaves($s['r']['checkOut']),
+                    '/staff/reservations/' . $s['r']['reservationId'] . '#bill', StaffFinance::dueBadge($s['due']), '', ['Open bill', '/staff/reservations/' . $s['r']['reservationId'] . '#bill']), $staying['rows']);
+                $strip[] = ['Guests staying', $dash($staying === null ? null : $staying['total']), '/staff/staying', 'add charges to a bill', false];
+                $stayList = $list('Guests staying now', '/staff/staying', 'View all', $stayRows, 'No guests are checked in right now.', 8);
+                // Only 8 bills were read, so the count and "Showing 8 of 16" come from the full list.
+                $stayList['more'] = $staying === null ? 0 : max(0, $staying['total'] - count($stayRows));
+                $stayList['count'] = $staying === null ? null : $staying['total'];
+                $lists[] = $stayList;
                 $codes = $pay ? $try(fn () => StaffFinance::codesFor($c, array_column(array_slice($pay, 0, 8), 'reservationId'))) ?? [] : [];
                 $lists[] = $list('Payments to match', '/staff/finance?show=open', 'View all', $pay === null ? null : array_map(function ($p) use ($row, $codes) {
                     [$code, $name] = $codes[$p['reservationId']] ?? ['', ''];

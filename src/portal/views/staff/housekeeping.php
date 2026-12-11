@@ -79,9 +79,13 @@ $strip = ['READY' => 'Ready', 'OCCUPIED' => 'Occupied', 'DIRTY' => 'To clean', '
   </div>
 
   <?php if (!$readOnly) { $pick = $report !== '' && isset($roomById[$report]) ? $report : ''; ?>
-    <details id="report" class="card card-pad mt-6 scroll-mt-20"<?= $report !== '' ? ' open' : ' hidden' ?>>
-      <summary class="cursor-pointer text-sm font-semibold text-ink-950">Report a problem</summary>
-      <p class="page-sub">Say which room and when it should not be sold. If a guest is in the way, the manager decides.</p>
+    <?php // A panel that opens from the "Report a problem" buttons and closes with Close, Cancel or Escape. Without JavaScript the buttons load ?report= and Close goes back to the plain page. ?>
+    <section id="report" class="card card-pad mt-6 scroll-mt-20" aria-labelledby="report-h"<?= $report !== '' ? '' : ' hidden' ?>>
+      <div class="flex items-start justify-between gap-3">
+        <div><h2 id="report-h" class="text-base font-semibold text-ink-950">Report a problem</h2>
+          <p class="page-sub">Say which room and when it should not be sold. If a guest is in the way, the manager decides.</p></div>
+        <a class="btn btn-ghost btn-sm shrink-0" href="/staff/housekeeping" data-report-close>Close<span class="sr-only"> the problem report</span></a>
+      </div>
       <?= form_open($c, '/staff/maintenance', 'mt-4 grid gap-4 sm:grid-cols-2', 'data-date-pair') ?>
         <input type="hidden" name="requestId" value="<?= e($requestId) ?>">
         <input type="hidden" name="back" value="/staff/housekeeping">
@@ -90,9 +94,9 @@ $strip = ['READY' => 'Ready', 'OCCUPIED' => 'Occupied', 'DIRTY' => 'To clean', '
         <?= field('From', 'startDate', 'date', $today, 'required min="' . e($today) . '" data-checkin') ?>
         <?= field('Until (the room is back on this date)', 'endDate', 'date', plus_days($today, 1), 'required min="' . e(plus_days($today, 1)) . '" data-checkout') ?>
         <div class="sm:col-span-2"><?= textarea_field('What is wrong?', 'reason', '', 'required maxlength="200"', 'For example: bathroom tap leaks, air conditioning not cooling.') ?></div>
-        <div class="sm:col-span-2"><button class="btn btn-primary">Send report</button></div>
+        <div class="flex flex-wrap gap-2 sm:col-span-2"><button class="btn btn-primary">Send report</button><a class="btn btn-ghost" href="/staff/housekeeping" data-report-close>Cancel</a></div>
       </form>
-    </details>
+    </section>
   <?php } ?>
 
   <div class="section-head"><h2>Task board</h2></div>

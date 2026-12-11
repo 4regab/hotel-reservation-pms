@@ -39,8 +39,9 @@ usort($groups['Past'], fn ($a, $b) => strcmp($b['endDate'], $a['endDate'])); ?>
   <?php if (!$blocks) { ?><div class="mt-6"><?= staff_empty($isList ? 'No rooms are blocked right now.' : 'No rooms are blocked. Use the form above when a room needs repair.') ?></div><?php } ?>
   <?php foreach ($groups as $title => $rows) { if (!$rows) { continue; } ?>
     <div class="section-head"><h2><?= e($title) ?> <span class="badge badge-slate ml-1"><?= count($rows) ?></span></h2></div>
-    <div class="table-wrap"><table class="table table-stack"><caption class="sr-only"><?= e($title) ?></caption>
-      <thead><tr><th scope="col">Room</th><th scope="col">Dates</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Reported</th></tr></thead>
+    <?php // Fixed column widths, the same in every group, so the columns line up from one table to the next. Reason takes the rest. ?>
+    <div class="table-wrap"><table class="table table-stack lg:table-fixed"><caption class="sr-only"><?= e($title) ?></caption>
+      <thead><tr><th scope="col" class="lg:w-28">Room</th><th scope="col" class="lg:w-60">Dates</th><th scope="col">Reason</th><th scope="col" class="lg:w-52">Status</th><th scope="col" class="lg:w-48">Reported</th></tr></thead>
       <tbody><?php foreach ($rows as $b) { [$cls, $txt] = $word($b); ?>
         <tr>
           <td class="cell-title font-semibold">Room <?= e($b['roomNumber']) ?></td>
