@@ -10,7 +10,7 @@
       <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Account</th><th scope="col" class="num">Bookings</th><th scope="col">Last check-out</th></tr></thead>
       <tbody><?php foreach ($guests as $g) { ?><tr>
         <td class="cell-title"><?php if ($canOpen) { ?><a class="link" href="/staff/reception?q=<?= e(rawurlencode($g['email'])) ?>"><?= e($g['fullName']) ?><span class="sr-only">: see bookings</span></a><?php } else { ?><?= e($g['fullName']) ?><?php } ?></td>
-        <td data-label="Email" class="break-all"><?= e($g['email']) ?></td><td data-label="Phone" class="whitespace-nowrap"><?= e($g['phone']) ?></td>
+        <td data-label="Email" class="break-all"><?= e($g['email']) ?></td><td data-label="Phone" class="whitespace-nowrap"><?= e(staff_phone($g['phone'])) ?></td>
         <td data-label="Account"><?= $g['hasAccount'] ? '<span class="badge badge-green">Has an account</span>' : '<span class="badge badge-slate">No account</span>' ?></td>
         <td data-label="Bookings" class="num"><?= e($g['bookings']) ?></td>
         <td data-label="Last check-out"><?= $g['lastStay'] ? e(d($g['lastStay'])) : '<span class="text-ink-600">No stays yet</span>' ?></td></tr><?php } ?></tbody>

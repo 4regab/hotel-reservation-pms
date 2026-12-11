@@ -1,6 +1,7 @@
 <?php /** @var Portal\Web\Ctx $c @var array $groups @var int $active */
 $why = ['email' => 'same email', 'phone' => 'same phone number', 'name' => 'same name'];
-$label = fn (array $x) => $x['fullName'] . ' (' . $x['email'] . ')'; ?>
+// The choices carry what tells identical records apart: bookings, the day it was added and a short id.
+$label = fn (array $x) => $x['fullName'] . ' (' . $x['email'] . ') · ' . plural((int) $x['bookings'], 'booking') . ' · added ' . d_short(substr((string) $x['createdAt'], 0, 10)) . ' · #' . substr((string) $x['guestId'], 0, 4); ?>
 <div class="container-page max-w-5xl pb-4 pt-8 sm:pt-10">
   <h1 class="page-title">Possible duplicate guests</h1>
   <p class="mt-1 text-ink-600"><?= e(count($groups)) ?> <?= count($groups) === 1 ? 'group' : 'groups' ?> among <?= e($active) ?> active guests. Choose the record to keep and the record to remove. The removed record's bookings move to the kept one. You see counts only, never payment or booking details.</p>
@@ -9,7 +10,7 @@ $label = fn (array $x) => $x['fullName'] . ' (' . $x['email'] . ')'; ?>
       <?php foreach ($groups as $gi => $g) { $byId = array_column($g['guests'], null, 'guestId'); ?>
         <section class="card card-pad" aria-labelledby="g<?= $gi ?>">
           <h2 id="g<?= $gi ?>" class="font-semibold">Group <?= $gi + 1 ?></h2>
-          <?php $card = fn (array $x) => '<li class="rounded-lg border border-ink-200 p-3 text-sm"><p class="font-semibold">' . e($x['fullName']) . '</p><p class="break-all text-ink-700">' . e($x['email']) . '</p><p class="text-ink-700">' . e($x['phone']) . '</p>'
+          <?php $card = fn (array $x) => '<li class="rounded-lg border border-ink-200 p-3 text-sm"><p class="font-semibold">' . e($x['fullName']) . '</p><p class="break-all text-ink-700">' . e($x['email']) . '</p><p class="text-ink-700">' . e(staff_phone($x['phone'])) . '</p>'
               . '<p class="mt-1 text-xs text-ink-600">' . e(plural((int) $x['bookings'], 'booking')) . ' &middot; ' . ($x['hasAccount'] ? 'has a sign-in' : 'no sign-in') . ' &middot; added ' . e(d(substr((string) $x['createdAt'], 0, 10))) . '</p></li>';
           $shownN = 4; $recs = $g['guests']; ?>
           <ul class="mt-3 grid gap-3 sm:grid-cols-2"><?php foreach (array_slice($recs, 0, $shownN) as $x) { echo $card($x); } ?></ul>

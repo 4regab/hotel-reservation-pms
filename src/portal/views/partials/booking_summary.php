@@ -34,8 +34,8 @@ $showHead = $showHead ?? true; ?>
     <?php } ?>
     <?php if (!empty($r['specialRequests'])) { ?><div class="sm:col-span-2"><dt class="text-ink-600">Special requests</dt><dd class="text-ink-900"><?= e($r['specialRequests']) ?></dd></div><?php } ?>
   </dl>
-  <?php if ($r['status'] === 'CONFIRMED') { $ct = cancel_terms($r['checkIn'], (int) $r['freeCancelHours'], min((int) $r['amountMinor'], (int) $r['nightlyMinor'] * (int) $r['quantity'])); ?>
-    <p class="mt-5 border-t border-ink-100 pt-4 text-xs <?= $ct['free'] ? 'text-ink-600' : 'font-medium text-red-800' ?>"><?= e($ct['text']) ?> Please bring a valid photo ID.</p>
+  <?php if ($r['status'] === 'CONFIRMED') { $ct = cancel_terms($r['checkIn'], (int) $r['freeCancelHours'], min((int) $r['amountMinor'], (int) $r['nightlyMinor'] * (int) $r['quantity']), null, (int) $r['amountMinor']); ?>
+    <p class="mt-5 border-t border-ink-100 pt-4 text-xs <?= $ct['free'] ? 'text-ink-600' : 'font-medium text-red-800' ?>"><?= e($ct['text']) ?><?= !empty($idNote) ? ' Please bring a valid photo ID.' : '' ?></p>
   <?php } elseif ($r['status'] === 'HELD') { ?>
     <p class="mt-5 border-t border-ink-100 pt-4 text-xs text-ink-600">Your room is held while you pay. Please bring a valid photo ID when you arrive.</p>
   <?php } ?>

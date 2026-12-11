@@ -123,7 +123,8 @@ final class GuestSite
     public static function profile(Ctx $c): array
     {
         $c->require();
-        return View::page($c, 'profile', ['a' => $c->account()], 'My profile');
+        $kept = $c->takeStash('profileForm');   // a form that had a mistake comes back here, so Back and reload never ask to send it again
+        return $kept === null ? View::page($c, 'profile', ['a' => $c->account()], 'My profile') : self::profilePage($c, (array) $kept['errors'], (array) $kept['typed'], 200);
     }
 
     public static function profilePost(Ctx $c): array
@@ -151,7 +152,8 @@ final class GuestSite
             }
             $errors['form'] = Ctx::friendly($e);
         }
-        return self::profilePage($c, ['profile' => $errors], ['full_name' => $name, 'phone' => $phone, 'marketing_consent' => $c->postFlag('marketing') ? 1 : 0], 422);
+        $c->stash('profileForm', ['errors' => ['profile' => $errors], 'typed' => ['full_name' => $name, 'phone' => $phone, 'marketing_consent' => $c->postFlag('marketing') ? 1 : 0]]);
+        return View::redirect('/account/profile');
     }
 
     public static function passwordPost(Ctx $c): array
@@ -177,7 +179,8 @@ final class GuestSite
             }
             $errors[$e->errorCode === 'WRONG_PASSWORD' ? 'current' : ($e->errorCode === 'WEAK_PASSWORD' ? 'new' : 'passwordForm')] = Ctx::friendly($e);
         }
-        return self::profilePage($c, ['password' => $errors], [], 422);
+        $c->stash('profileForm', ['errors' => ['password' => $errors], 'typed' => []]);
+        return View::redirect('/account/profile');
     }
 
     /** @param array<string,array<string,string>> $errors 'profile' and 'password' lists, each field => message @param array $typed what was typed in the contact form */

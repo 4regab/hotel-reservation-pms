@@ -572,7 +572,7 @@ foreach ($plan as $r) {
         ins($L, 'folio', ['folio_id' => $folioId, 'reservation_id' => $rid, 'status' => $st === 'CHECKED_OUT' ? 'CLOSED' : 'OPEN', 'total_minor' => $r['quote'] + $extraSum, 'currency' => 'PHP', 'created_at' => $in]);
         ins($L, 'charge', ['charge_id' => Uuid::v4(), 'folio_id' => $folioId, 'description' => 'Room charge', 'amount_minor' => $r['quote'], 'currency' => 'PHP', 'created_by' => 'system', 'created_at' => $in]);
         foreach ($extraLines as $i => [$desc, $amt]) {
-            ins($L, 'charge', ['charge_id' => Uuid::v4(), 'folio_id' => $folioId, 'description' => $desc, 'amount_minor' => $amt, 'currency' => 'PHP', 'created_by' => $acct['cashier@example.test'], 'created_at' => past(date('Y-m-d H:i:s', strtotime($in . ' UTC') + 3600 * (3 + 6 * $i)), 300)]);
+            ins($L, 'charge', ['charge_id' => Uuid::v4(), 'folio_id' => $folioId, 'description' => $desc, 'amount_minor' => $amt, 'currency' => 'PHP', 'created_by' => $acct['cashier@example.test'], 'created_at' => past(utc($r['ci'], 18 + $i, mt_rand(0, 59)), 300)]);   // evening of arrival day: 6 to 8 PM, never midnight
         }
         if ($payId) {
             $L->prepare('UPDATE payment SET folio_id = ? WHERE payment_id = ?')->execute([$folioId, $payId]);

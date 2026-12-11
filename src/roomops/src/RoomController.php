@@ -129,6 +129,10 @@ final class RoomController
             if (!RoomRules::canSetManually($room['readiness'], $to)) {
                 throw new ApiException(409, 'INVALID_TRANSITION', "Room cannot go from {$room['readiness']} to {$to}");
             }
+            if ($room['readiness'] === 'OUT_OF_SERVICE' && $to !== 'OUT_OF_SERVICE'
+                && ($blk = Db::call($this->pdo, 'usp_maintenance_activeForRoom', ['room_id' => $p['id'], 'today' => Dates::manilaToday()])->fetch()) !== false) {
+                throw new ApiException(409, 'ROOM_BLOCKED', 'Room ' . $room['room_number'] . ' is blocked for repair until ' . (new \DateTimeImmutable((string) $blk['endDate']))->format('j M Y') . '. It cannot go back in service before then.');
+            }
             Db::call($this->pdo, 'usp_roomops_setRoomStatus', ['room_id' => $p['id'], 'readiness' => $to, 'assignee' => $u['accountId'], 'task_id' => Uuid::v4()]);
             if ($to === 'OUT_OF_SERVICE' || $room['readiness'] === 'OUT_OF_SERVICE') {
                 $why = is_string($b['reason'] ?? null) ? mb_substr(trim($b['reason']), 0, 120) : '';   // why a room was taken out of service

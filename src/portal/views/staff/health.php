@@ -14,12 +14,12 @@
     <thead><tr><th scope="col">Service</th><th scope="col" class="num">Pending</th><th scope="col" class="num">Needs review</th><th scope="col" class="num">Delivered</th></tr></thead>
     <tbody><?php foreach ($h['outbox'] as $svc => $o) { ?><tr><td class="cell-title capitalize"><?= e($svc) ?></td><?php if ($o) { ?><td data-label="Pending" class="num"><?= e($o['pending']) ?></td><td data-label="Needs review" class="num <?= $o['review'] ? 'font-bold text-red-800' : '' ?>"><?= e($o['review']) ?></td><td data-label="Delivered" class="num"><?= e($o['delivered']) ?></td><?php } else { ?><td colspan="3" class="text-ink-600">Unavailable</td><?php } ?></tr><?php } ?></tbody></table></div>
   <?php foreach ($h['outbox'] as $svc => $o) { foreach (($o['stuck'] ?? []) as $s) { ?>
-    <p class="alert alert-warn mt-2 text-sm"><strong><?= e($svc) ?></strong>: <?= e($s['eventType']) ?> to <?= e($s['handler']) ?> is <?= e(strtolower($s['status'])) ?> after <?= e($s['attempts']) ?> tries (<?= e($s['lastError'] ?? 'no error recorded') ?>).</p>
+    <p class="alert alert-warn mt-2 text-sm"><strong><?= e($svc) ?></strong>: <?= e($s['eventType']) ?> to <?= e($s['handler']) ?> is <?= e(strtolower($s['status'])) ?> after <?= e($s['attempts']) ?> tries (<?= e(staff_error_label($s['lastError'] ?? null)) ?>).</p>
   <?php } } ?>
 
   <h2 class="mt-8 text-xl font-semibold">Email</h2>
   <p class="text-sm text-ink-600"><?= $h['emails']['live'] ? 'Sending through Resend.' : 'No Resend key is set, so emails are written to the log instead of being sent.' ?> Last 7 days: <?= e($h['emails']['sent']) ?> sent, <?= e($h['emails']['logged']) ?> logged, <?= e($h['emails']['failed']) ?> failed. Waiting to send: <?= e($h['notifications']['pending']) ?>.</p>
-  <?php foreach ($h['notifications']['attention'] as $j) { ?><p class="alert alert-warn mt-2 text-sm"><?= e($j['type']) ?> has failed <?= e($j['attempts']) ?> times: <?= e($j['last_error'] ?? '') ?></p><?php } ?>
+  <?php foreach ($h['notifications']['attention'] as $j) { ?><p class="alert alert-warn mt-2 text-sm"><?= e(staff_job_label($j['type'])) ?> failed <?= e($j['attempts']) ?> times: <?= e(staff_error_label($j['last_error'] ?? null)) ?>.</p><?php } ?>
   <?php if ($emails) { ?><div class="table-wrap mt-3"><table class="table table-stack"><caption class="sr-only">Recent emails</caption>
     <thead><tr><th scope="col">Subject</th><th scope="col">When</th><th scope="col">Template</th><th scope="col">To</th><th scope="col">Status</th></tr></thead>
     <tbody><?php foreach ($emails as $m) { ?><tr><td class="cell-title font-medium"><?= e($m['subject']) ?></td><td data-label="When" class="whitespace-nowrap"><?= e(dt($m['created_at'])) ?></td><td data-label="Template" class="font-mono text-xs"><?= e($m['template']) ?></td><td data-label="To" class="break-all"><?= e($m['to_email']) ?></td><td data-label="Status"><?= badge($m['status']) ?></td></tr><?php } ?></tbody></table></div><?php } ?>

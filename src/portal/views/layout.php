@@ -124,7 +124,7 @@ $menuLinks = $role === 'guest'
         <a href="/register" class="btn btn-sm <?= $onPhoto ? 'btn-light' : 'btn-dark' ?>">Create account</a>
       <?php } else { ?>
         <details class="relative" data-menu="account">
-          <summary class="avatar" aria-label="Account menu for <?= $firstName ?>"><?= $initial ?></summary>
+          <summary class="avatar<?= $onPhoto ? ' !bg-white !text-ink-950 hover:!bg-ink-50' : '' ?>" aria-label="Account menu for <?= $firstName ?>"><?= $initial ?></summary>
           <div class="menu-pop">
             <p class="truncate px-3 pb-1 pt-2 text-sm font-semibold text-ink-950"><?= e((string) ($c->account()['full_name'] ?? '')) ?></p>
             <p class="truncate px-3 pb-2 text-xs text-ink-600"><?= e((string) ($c->account()['email'] ?? '')) ?></p>

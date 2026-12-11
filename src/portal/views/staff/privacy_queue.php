@@ -10,6 +10,6 @@ $typeLabel = privacy_types(); ?>
         <td class="cell-title"><?= e($typeLabel[$r['type']] ?? $r['type']) ?>: <?= e($r['full_name']) ?><p class="break-all text-xs font-normal text-ink-600"><?= e($r['email']) ?></p></td>
         <td data-label="Status"><?= privacy_badge($r['status']) ?></td><td data-label="Filed" class="whitespace-nowrap"><?= e(dt($r['created_at'])) ?></td>
         <td data-label="Answer due" class="whitespace-nowrap <?= $late ? 'font-semibold text-red-800' : '' ?>"><?= e(dt($r['due_at'])) ?><?= $late ? ' (overdue)' : '' ?></td>
-        <td class="cell-action"><a class="btn btn-secondary btn-sm" href="/staff/admin/privacy/<?= e($r['request_id']) ?>">Open<span class="sr-only"> request from <?= e($r['full_name']) ?></span></a></td></tr><?php } ?></tbody></table></div>
+        <td class="cell-action"><a class="btn btn-secondary btn-sm" href="/staff/admin/privacy/<?= e($r['request_id']) ?>">Review<span class="sr-only"> request from <?= e($r['full_name']) ?></span></a></td></tr><?php } ?></tbody></table></div>
   <?php } else { ?><div class="mt-4"><?= staff_empty('No requests here.') ?></div><?php } ?>
 </div>

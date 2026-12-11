@@ -58,7 +58,11 @@ final class StaffFinance
             $bq = $c->q('bq');
             // Find a booking by code, guest name or email, so the bill is one click away without the front desk page.
             $found = $bq !== '' ? $c->svc('booking', 'GET', '/internal/reservations?limit=20&q=' . rawurlencode($bq))['reservations'] : [];
-            $vars += ['payments' => $pay, 'codes' => self::codesFor($c, array_column($pay, 'reservationId')), 'show' => $c->q('show'), 'bq' => $bq, 'found' => $found, 'capped' => count($pay) >= 300];
+            // 25 payments a page, so a phone does not scroll through hundreds of cards.
+            $per = 25;
+            $page = max(1, min((int) ceil(max(1, count($pay)) / $per), (int) $c->q('page', '1')));
+            $slice = array_slice($pay, ($page - 1) * $per, $per);
+            $vars += ['payments' => $slice, 'payTotal' => count($pay), 'page' => $page, 'per' => $per, 'codes' => self::codesFor($c, array_column($slice, 'reservationId')), 'show' => $c->q('show'), 'bq' => $bq, 'found' => $found, 'capped' => count($pay) >= 300];
         } elseif ($tab === 'refunds') {
             $status = in_array($c->q('status'), ['REQUESTED', 'COMPLETED', 'REJECTED'], true) ? $c->q('status') : '';
             $all = $c->svc('billing', 'GET', '/internal/refunds' . ($status !== '' ? '?status=' . $status : ''))['refunds'];
@@ -92,6 +96,9 @@ final class StaffFinance
     {
         $u = $c->require('cashier', 'manager');
         return $c->act(function () use ($c): void {
+            if (!in_array($c->post('reason'), ['GOODWILL', 'OVERCHARGE', 'DUPLICATE_PAYMENT', 'SERVICE_ISSUE'], true)) {
+                throw new ApiException(422, 'INVALID_REQUEST', 'Choose a reason for the refund.');
+            }
             $c->svc('billing', 'POST', '/internal/refunds', ['paymentId' => $c->post('paymentId'), 'amountMinor' => StaffSite::centavos($c->post('amount')), 'reason' => $c->post('reason', 'MANUAL')]);
         }, ($u['role'] === 'manager' ? 'Refund requested. Another manager must approve it.' : 'Refund requested. A manager must approve it.') . ' You can follow it on the Refunds tab.', $c->backTo('/staff/finance?tab=refunds'), $c->backTo('/staff/finance'));
     }
@@ -130,7 +137,7 @@ final class StaffFinance
         $past = min($to, $today);
         $rev = $call('billing', '/internal/reports/revenue?from=' . $from . '&to=' . $past);
         $ops = $call('roomops', '/internal/reports/ops?from=' . $from . '&to=' . $past);
-        $health = [];
+        $health = ['portal' => true];   // this server answers, or this page would not show. Same four services as the IT health page.
         foreach (['booking', 'roomops', 'billing'] as $svc) {
             [$code] = Http::call('GET', Routing::url($svc) . '/healthz', [], null, 3);
             $health[$svc] = $code === 200;

@@ -44,7 +44,7 @@ usort($groups['Past'], fn ($a, $b) => strcmp($b['endDate'], $a['endDate'])); ?>
       <tbody><?php foreach ($rows as $b) { [$cls, $txt] = $word($b); ?>
         <tr>
           <td class="cell-title font-semibold">Room <?= e($b['roomNumber']) ?></td>
-          <td data-label="Dates" class="whitespace-nowrap"><?= e(d_short($b['startDate'])) ?> to <?= e(d($b['endDate'])) ?></td>
+          <td data-label="Dates" class="whitespace-nowrap"><?= e(d_range($b['startDate'], $b['endDate'])) ?></td>
           <td data-label="Reason"><?= e($b['reason']) ?><?php if ($b['decisionNote']) { ?><p class="text-xs text-ink-600">Manager: <?= e($b['decisionNote']) ?></p><?php } ?></td>
           <td data-label="Status"><span class="badge <?= e($cls) ?>"><?= e($txt) ?></span></td>
           <td data-label="Reported" class="whitespace-nowrap text-ink-600"><?= e(dt($b['createdAt'])) ?></td>

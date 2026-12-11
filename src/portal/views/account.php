@@ -11,18 +11,19 @@ $trip = function (array $r) use ($amount): void {
     $ph = room_photo_by_slug((string) $r['roomTypeSlug'], (string) $r['roomTypeName']);
     $held = $r['status'] === 'HELD';
     $mins = $held ? max(1, (int) ceil((strtotime((string) $r['holdExpiresAt']) - time()) / 60)) : 0;
-    $when = $r['status'] === 'CHECKED_IN' ? 'Staying now' : ($held ? '' : days_until($r['checkIn'])); ?>
+    $when = $r['status'] === 'CHECKED_IN' ? 'Staying now' : ($held ? '' : days_until($r['checkIn']));
+    $href = $held ? '/book/pay/' . $r['reservationId'] : '/account/bookings/' . $r['reservationId']; ?>
   <li class="card relative grid gap-4 p-3 sm:grid-cols-[15rem_1fr] sm:p-4">
-    <a href="<?= $held ? '/book/pay/' . e($r['reservationId']) : '/account/bookings/' . e($r['reservationId']) ?>" class="listing-photo aspect-[3/2]" tabindex="-1" aria-hidden="true">
+    <a href="<?= e($href) ?>" class="listing-photo aspect-[3/2]" tabindex="-1" aria-hidden="true">
       <img src="<?= e($ph['small']) ?>" alt="" width="800" height="533" loading="lazy">
       <?php if ($when !== '') { ?><span class="absolute left-3 top-3 rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink-950 shadow-soft"><?= e($when) ?></span><?php } ?>
     </a>
     <div class="flex min-w-0 flex-col py-1 sm:py-2">
-      <div class="flex flex-wrap items-center gap-2"><h3 class="font-display text-2xl font-medium tracking-tight"><a class="hover:underline" href="/account/bookings/<?= e($r['reservationId']) ?>"><?= e($r['roomTypeName']) ?><?= $r['quantity'] > 1 ? ' x ' . e($r['quantity']) : '' ?></a></h3><?= badge($r['status']) ?></div>
+      <div class="flex flex-wrap items-center gap-2"><h3 class="font-display text-2xl font-medium tracking-tight"><a class="hover:underline after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-clay-500" href="<?= e($href) ?>"><?= e($r['roomTypeName']) ?><?= $r['quantity'] > 1 ? ' x ' . e($r['quantity']) : '' ?><span class="sr-only">, booking <?= e($r['code']) ?></span></a></h3><?= badge($r['status']) ?></div>
       <p class="mt-1 text-ink-700"><?= e(stay_range($r['checkIn'], $r['checkOut'])) ?> &middot; <?= e(nights_label(Portal\Fmt::nights($r['checkIn'], $r['checkOut']))) ?></p>
       <p class="mt-1 text-sm text-ink-600"><span class="font-mono"><?= e($r['code']) ?></span> &middot; <?= e($amount($r)) ?></p>
       <?php if ($held) { ?><p class="mt-2 text-sm font-semibold text-amber-900">Pay within <?= e($mins) ?> <?= $mins === 1 ? 'minute' : 'minutes' ?> to keep this room</p><?php } ?>
-      <div class="mt-auto pt-4"><a class="btn <?= $held ? 'btn-primary' : 'btn-secondary' ?> btn-sm" href="<?= $held ? '/book/pay/' . e($r['reservationId']) : '/account/bookings/' . e($r['reservationId']) ?>"><?= $held ? 'Finish booking' : 'View booking' ?><span class="sr-only"> <?= e($r['code']) ?></span></a></div>
+      <div class="mt-auto pt-4"><span class="btn <?= $held ? 'btn-primary' : 'btn-secondary' ?> btn-sm" aria-hidden="true"><?= $held ? 'Finish booking' : 'View booking' ?></span></div>
     </div>
   </li>
 <?php };

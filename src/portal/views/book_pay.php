@@ -1,7 +1,7 @@
 <?php /** @var Portal\Web\Ctx $c @var array $r @var int $secondsLeft */
 $live = $r['status'] === 'HELD' && $secondsLeft > 0;
 $ended = in_array($r['status'], ['HELD', 'EXPIRED'], true);   // a hold whose time ran out may still read HELD until the clean-up job runs
-$ct = cancel_terms($r['checkIn'], (int) $r['freeCancelHours'], min((int) $r['amountMinor'], (int) $r['nightlyMinor'] * (int) $r['quantity']));
+$ct = cancel_terms($r['checkIn'], (int) $r['freeCancelHours'], min((int) $r['amountMinor'], (int) $r['nightlyMinor'] * (int) $r['quantity']), null, (int) $r['amountMinor']);
 $again = '/search?' . http_build_query(['checkIn' => max($r['checkIn'], plus_days(today(), 1)), 'checkOut' => max($r['checkOut'], plus_days(today(), 2)), 'adults' => $r['adults'], 'rooms' => $r['quantity']]);
 $ph = room_photo_by_slug((string) $r['roomTypeSlug'], (string) $r['roomTypeName']);
 $nights = Portal\Fmt::nights($r['checkIn'], $r['checkOut']); ?>
@@ -27,8 +27,8 @@ $nights = Portal\Fmt::nights($r['checkIn'], $r['checkOut']); ?>
             <h2 id="trip-h" class="font-display text-3xl font-medium"><?= e($r['roomTypeName']) ?><?= $r['quantity'] > 1 ? ' x ' . e($r['quantity']) : '' ?></h2>
           </div>
           <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:mt-5">
-            <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Check-in</dt><dd class="mt-0.5 font-medium text-ink-950"><?= e(d($r['checkIn'])) ?> from <?= e(Portal\Hotel::CHECK_IN) ?></dd></div>
-            <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Check-out</dt><dd class="mt-0.5 font-medium text-ink-950"><?= e(d($r['checkOut'])) ?> by <?= e(Portal\Hotel::CHECK_OUT) ?></dd></div>
+            <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Check-in</dt><dd class="mt-0.5 font-medium text-ink-950"><?= e(d($r['checkIn'])) ?><span class="block whitespace-nowrap text-ink-700">from <?= e(Portal\Hotel::CHECK_IN) ?></span></dd></div>
+            <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Check-out</dt><dd class="mt-0.5 font-medium text-ink-950"><?= e(d($r['checkOut'])) ?><span class="block whitespace-nowrap text-ink-700">by <?= e(Portal\Hotel::CHECK_OUT) ?></span></dd></div>
             <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Guests</dt><dd class="mt-0.5 font-medium text-ink-950"><?= e($r['adults']) ?> <?= (int) $r['adults'] === 1 ? 'guest' : 'guests' ?>, <?= e(nights_label($nights)) ?></dd></div>
             <div class="rounded-xl bg-ink-50 p-3"><dt class="text-ink-600">Booking code</dt><dd class="mt-0.5 font-mono font-medium text-ink-950"><?= e($r['code']) ?></dd></div>
             <?php if (!empty($r['specialRequests'])) { ?><div class="rounded-xl bg-ink-50 p-3 sm:col-span-2"><dt class="text-ink-600">Your request</dt><dd class="mt-0.5 text-ink-950"><?= e($r['specialRequests']) ?></dd></div><?php } ?>

@@ -181,10 +181,11 @@ function cancel_window(string $checkIn, int $hours, ?int $now = null): array
     return ['free' => ($now ?? time()) <= $until, 'until' => $until];
 }
 
-/** A moment in Manila time, in plain words: "Fri 18 Dec, 2:00 PM". */
+/** A moment in Manila time, in plain words: "Fri 18 Dec, 2:00 PM". The year is added when it is not this year: "Mon 18 Jan 2027, 2:00 PM". */
 function manila_when(int $ts): string
 {
-    return (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone('Asia/Manila'))->format('D j M, g:i A');
+    $t = (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone('Asia/Manila'));
+    return $t->format('D j M' . ($t->format('Y') !== (new DateTimeImmutable(today()))->format('Y') ? ' Y' : '') . ', g:i A');
 }
 
 function nights_label(int $n): string
@@ -242,15 +243,27 @@ function password_field(string $label, string $name, string $autocomplete, strin
 
 /**
  * The cancellation promise for one stay, in plain words and true for the time of asking.
- * @return array{free:bool,until:int,text:string} text is plain (not HTML)
+ * Inside the window only the first night is kept, so a longer stay is "partly refundable"; only a one-night stay is truly non-refundable.
+ * @param ?int $totalMinor what the whole stay costs (needed to tell the two apart); null means the stay is one night
+ * @return array{free:bool,until:int,text:string,title:string,chip:string,ack:string,back:int} text is plain (not HTML); title, chip and ack are the wording for the non-free case
  */
-function cancel_terms(string $checkIn, int $hours, int $firstNightMinor, ?int $now = null): array
+function cancel_terms(string $checkIn, int $hours, int $firstNightMinor, ?int $now = null, ?int $totalMinor = null): array
 {
     $w = cancel_window($checkIn, $hours, $now);
-    $text = $w['free']
-        ? 'Free cancellation until ' . manila_when($w['until']) . ' (Manila time). After that, the first night (' . peso($firstNightMinor) . ') is kept.'
-        : 'Non-refundable. You arrive in less than ' . $hours . ' hours, so if you cancel we keep the first night (' . peso($firstNightMinor) . ').';
-    return $w + ['text' => $text];
+    $back = max(0, ($totalMinor ?? $firstNightMinor) - $firstNightMinor);
+    $short = 'You arrive in less than ' . $hours . ' hours.';
+    $text = match (true) {
+        $w['free'] => 'Free cancellation until ' . manila_when($w['until']) . ' (Manila time). After that, the first night (' . peso($firstNightMinor) . ') is kept.',
+        $back > 0 => $short . ' If you cancel, we keep the first night (' . peso($firstNightMinor) . ') and refund ' . peso($back) . '.',
+        default => 'Non-refundable. ' . $short . ' If you cancel, we keep the full amount (' . peso($firstNightMinor) . ').',
+    };
+    return $w + [
+        'text' => $text,
+        'back' => $back,
+        'title' => $back > 0 ? 'First night is non-refundable' : 'This booking cannot be refunded',
+        'chip' => $back > 0 ? 'First night non-refundable' : 'Non-refundable',
+        'ack' => $back > 0 ? 'Tick the box to show you understand the first night cannot be refunded.' : 'Tick the box to show you understand this booking cannot be refunded.',
+    ];
 }
 
 /** A date in Manila, short: "10 Jan 2027". For things that are due on a day, not at a time. */
@@ -348,6 +361,46 @@ function d_short(string $ymd): string
     return (new DateTimeImmutable($ymd))->format('j M');
 }
 
+/** A date range, written the same way everywhere: "Fri 11 to Tue 15 Dec 2026", "Mon 30 Nov to Wed 2 Dec 2026", one day "Thu, 19 Nov 2026". */
+function d_range(string $from, string $to): string
+{
+    if ($from >= $to) {
+        return d($from);
+    }
+    $a = new DateTimeImmutable($from);
+    $b = new DateTimeImmutable($to);
+    if ($a->format('Y') !== $b->format('Y')) {
+        return d($from) . ' to ' . d($to);
+    }
+    $start = $a->format('M') === $b->format('M') ? $a->format('D j') : $a->format('D j M');
+    return $start . ' to ' . $b->format('D j M Y');
+}
+/** Name of an email job for the IT pages: "Refund email" instead of EMAIL_REFUND. */
+function staff_job_label(string $type): string
+{
+    return ['EMAIL_CONFIRMATION' => 'Booking confirmation email', 'EMAIL_CANCELLATION' => 'Cancellation email', 'EMAIL_REFUND' => 'Refund email', 'EMAIL_PASSWORD_RESET' => 'Password reset email'][$type]
+        ?? ucfirst(strtolower(str_replace('_', ' ', $type)));
+}
+
+/** A stored error code in words. Text that is already a sentence is kept as it is. */
+function staff_error_label(?string $err): string
+{
+    $err = trim((string) $err);
+    if ($err === '') {
+        return 'no reason recorded';
+    }
+    return ['NOT_FOUND' => 'the booking it belongs to was not found', 'UPSTREAM_ERROR' => 'another service did not answer'][$err]
+        ?? (preg_match('/^[A-Z0-9_]+$/', $err) ? strtolower(str_replace('_', ' ', $err)) : $err);
+}
+/** A Philippine mobile number written one way: "+63 929 914 3883". Anything else is shown as typed. */
+function staff_phone(?string $p): string
+{
+    $digits = preg_replace('/\D/', '', (string) $p);
+    if (preg_match('/^(?:63|0)(9\d{2})(\d{3})(\d{4})$/', $digits, $m)) {
+        return '+63 ' . $m[1] . ' ' . $m[2] . ' ' . $m[3];
+    }
+    return (string) $p;
+}
 /** "1 booking" / "2 bookings". */
 function plural(int $n, string $one, ?string $many = null): string
 {

@@ -18,7 +18,7 @@ $roomRow = match (true) {
   <div class="flex items-center gap-3"><span class="block h-10 [&>svg]:h-full [&>svg]:w-auto"><?= file_get_contents(dirname(__DIR__) . '/public/assets/brand/ma-hotel-logo-light.svg') /* inline so the downloaded file keeps its logo */ ?></span><div class="hidden border-l border-ink-200 pl-3 sm:block"><p class="sr-only">MA Hotel</p><p class="text-sm text-ink-600">Receipt</p><p class="text-xs text-ink-600"><?= e(Portal\Hotel::address()) ?> &middot; <?= e(Portal\Hotel::PHONE) ?></p></div></div>
   <button class="btn btn-secondary no-print" type="button" data-print><?= icon('print', 'size-5') ?> Print</button>
 </header>
-<h1 class="page-title mt-8 text-3xl sm:text-4xl">Receipt for booking <?= e($r['code']) ?></h1>
+<h1 class="page-title mt-8 text-3xl sm:text-4xl">Receipt</h1>
 <p class="mt-1 text-sm text-ink-600">Receipt no. R-<?= e($r['code']) ?> &middot; Issued <?= e(manila_date(gmdate('Y-m-d H:i:s'))) ?></p>
 <p class="mt-1 text-ink-700"><?= e($r['guestName']) ?> &middot; <?= e($r['roomTypeName']) ?><?= (int) $r['quantity'] > 1 ? ' x ' . e($r['quantity']) : '' ?> &middot; <?= e(d($r['checkIn'])) ?> to <?= e(d($r['checkOut'])) ?></p>
 <div class="table-wrap mt-6"><table class="table table-fit [&_td:last-child]:whitespace-nowrap">
@@ -29,7 +29,7 @@ $roomRow = match (true) {
     <?php foreach ($rc['payments'] as $p) { ?><tr><td>Payment <?= e(dt($p['createdAt'])) ?> <span class="text-ink-600">(<?= e(pay_method_label($p['method'], $p['provider'])) ?>)</span></td><td class="text-right">-<?= e(peso_exact($p['amountMinor'])) ?></td></tr><?php } ?>
     <?php foreach ($rc['refunds'] as $p) {
         if ($p['status'] === 'COMPLETED') { ?><tr><td>Refund <?= e(dt($p['completedAt'])) ?></td><td class="text-right">+<?= e(peso_exact($p['amountMinor'])) ?></td></tr>
-        <?php } elseif ($p['status'] === 'REQUESTED') { ?><tr class="text-ink-600"><td>Refund pending (not yet paid back)</td><td class="text-right"><?= e(peso_exact($p['amountMinor'])) ?></td></tr><?php }
+        <?php } elseif ($p['status'] === 'REQUESTED') { ?><tr class="text-ink-600"><td>Refund pending (not yet paid back)</td><td class="text-right">+<?= e(peso_exact($p['amountMinor'])) ?></td></tr><?php }
     } ?>
     <?php if ($net < 0) { ?>
       <tr class="font-semibold"><td>We owe you</td><td class="text-right"><?= e(peso_exact(-$net)) ?></td></tr>

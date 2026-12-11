@@ -66,7 +66,16 @@ final class Notifications
             $this->mailer->send('password_reset', $acc['email'], $subject, $html, $text, $job['job_id']);
             return true;
         }
-        $res = Peer::ok('portal', 'booking', 'GET', '/internal/reservations/' . $job['reservation_id']);   // contact details are read now, never stored in events
+        try {
+            $res = Peer::ok('portal', 'booking', 'GET', '/internal/reservations/' . $job['reservation_id']);   // contact details are read now, never stored in events
+        } catch (ApiException $e) {
+            if ($e->status !== 404) {
+                throw $e;   // Booking is down or slow: retry later
+            }
+            // The booking is gone (removed after the job was queued). Nobody can be written to, and retrying cannot change that.
+            Log::info('notification skipped: booking not found', ['jobId' => $job['job_id'], 'type' => $job['type']]);
+            return true;
+        }
         $to = (string) ($res['guestEmail'] ?? '');
         if ($to === '' || str_ends_with($to, '.invalid')) {
             return true;   // partner bookings and deleted guests have no address

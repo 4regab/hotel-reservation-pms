@@ -1,4 +1,4 @@
-<?php /** @var Portal\Web\Ctx $c @var array $r @var ?array $folio @var ?array $stay @var array $ready @var ?array $override @var array $cancel @var bool $noShowDue @var string $startedAt @var bool $syncing @var ?array $receipt */
+<?php /** @var Portal\Web\Ctx $c @var array $r @var ?array $folio @var ?array $stay @var array $ready @var ?array $override @var array $cancel @var bool $noShowDue @var string $startedAt @var bool $syncing @var bool $paying @var ?array $receipt */
 $role = $c->role(); $id = $r['reservationId']; $today = today();
 $isFront = in_array($role, ['reception', 'manager'], true);
 [$homeHref, $homeLabel] = $role === 'cashier' ? ['/staff/finance', 'Payments'] : ['/staff/reception', 'Front desk'];
@@ -9,20 +9,21 @@ $leavingEarly = $r['status'] === 'CHECKED_IN' && $r['checkOut'] > $today;
 $holdMin = $r['status'] === 'HELD' && $r['holdExpiresAt'] ? max(0, (int) ceil((strtotime($r['holdExpiresAt']) - time()) / 60)) : null; ?>
 <?php $nights = Portal\Fmt::nights($r['checkIn'], $r['checkOut']);
 $roomNos = $stay ? implode(', ', array_column($stay['rooms'], 'roomNumber')) : '';
-$balance = $folio ? (int) $folio['balanceMinor'] : null; ?>
+$billOpening = $folio !== null && $receipt !== null && $receipt['charges'] === [];   // the folio exists before the room charge is posted
+$balance = $folio && !$billOpening ? (int) $folio['balanceMinor'] : null; ?>
 <div class="container-page max-w-5xl pb-4 pt-6 sm:pt-8">
   <nav aria-label="Breadcrumb" class="flex items-center gap-1 text-sm text-ink-600"><a class="inline-flex min-h-11 items-center underline decoration-ink-300 underline-offset-4 hover:text-ink-950" href="<?= e($homeHref) ?>"><?= e($homeLabel) ?></a> <span aria-hidden="true">/</span> <span class="font-mono"><?= e($r['code']) ?></span></nav>
   <header class="mt-1">
     <h1 class="page-title"><?= e($r['guestName']) ?></h1>
     <ul class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-700">
       <li class="code"><?= e($r['code']) ?></li>
-      <li><?= badge($r['status']) ?></li>
+      <li><?= $paying ? '<span class="badge badge-green">Payment received</span>' : badge($r['status']) ?></li>
       <li><?= e($r['roomTypeName']) ?><?= $r['quantity'] > 1 ? ' x ' . e($r['quantity']) : '' ?><?= $roomNos !== '' ? ', <strong class="text-ink-950">room ' . e($roomNos) . '</strong>' : '' ?></li>
-      <li class="tabular-nums"><?= e(d_short($r['checkIn'])) ?> to <?= e(d($r['checkOut'])) ?> (<?= e(plural($nights, 'night')) ?>)</li>
+      <li class="tabular-nums"><?= e(d_range($r['checkIn'], $r['checkOut'])) ?> (<?= e(plural($nights, 'night')) ?>)</li>
       <?php if ($balance !== null) { ?><li><?= $balance > 0 ? '<span class="badge badge-red">' . e(php_money($balance)) . ' due</span>' : '<span class="badge badge-green">Paid in full</span>' ?></li><?php } ?>
     </ul>
   </header>
-  <?php if ($syncing) { ?><p class="alert alert-info mt-3 text-sm" role="status" data-reload-after="3000">Updating this booking. It will refresh by itself in a few seconds.</p><?php } ?>
+  <?php if ($syncing) { ?><p class="alert alert-info mt-3 text-sm" role="status" data-reload-after="3000"><?= $paying ? 'Payment received, confirming. This page refreshes by itself in a few seconds.' : 'Updating this booking. It will refresh by itself in a few seconds.' ?></p><?php } ?>
 
   <div class="mt-5 grid gap-5 lg:grid-cols-3">
     <div class="order-last space-y-5 lg:order-none lg:col-span-2">
@@ -33,7 +34,7 @@ $balance = $folio ? (int) $folio['balanceMinor'] : null; ?>
           <div><dt class="text-ink-600">Leaves</dt><dd class="font-medium"><?= e(d($r['checkOut'])) ?></dd></div>
           <div><dt class="text-ink-600">Guests</dt><dd><?= e($r['adults']) ?></dd></div>
           <div><dt class="text-ink-600">Booked through</dt><dd><?= badge($r['source']) ?></dd></div>
-          <?php if (isset($r['guestEmail'])) { ?><div><dt class="text-ink-600">Email</dt><dd class="break-all"><?= e($r['guestEmail']) ?></dd></div><div><dt class="text-ink-600">Phone</dt><dd><?= e($r['guestPhone']) ?></dd></div><?php } ?>
+          <?php if (isset($r['guestEmail'])) { ?><div><dt class="text-ink-600">Email</dt><dd class="break-all"><?= e($r['guestEmail']) ?></dd></div><div><dt class="text-ink-600">Phone</dt><dd><?= e(staff_phone($r['guestPhone'])) ?></dd></div><?php } ?>
           <?php if (!empty($r['specialRequests'])) { ?><div class="sm:col-span-2"><dt class="text-ink-600">Special requests</dt><dd><?= e($r['specialRequests']) ?></dd></div><?php } ?>
           <?php if ($stay) { ?><div><dt class="text-ink-600">Checked in</dt><dd><?= e(dt($stay['checkedInAt'])) ?>, showed <?= e(staff_id_doc($stay['identityDocType'])) ?></dd></div>
             <?php if ($stay['checkedOutAt']) { ?><div><dt class="text-ink-600">Checked out</dt><dd><?= e(dt($stay['checkedOutAt'])) ?></dd></div><?php } ?>
@@ -44,14 +45,15 @@ $balance = $folio ? (int) $folio['balanceMinor'] : null; ?>
       <section class="card card-pad" aria-labelledby="m-h">
         <h2 id="m-h" class="text-base font-semibold">Money</h2>
         <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <?php if ($folio) { ?>
+          <?php if ($folio && !$billOpening) { ?>
             <div><dt class="text-ink-600">Total</dt><dd class="font-semibold tabular-nums"><?= e(php_money($folio['totalMinor'])) ?></dd></div>
             <div><dt class="text-ink-600">Paid</dt><dd class="font-semibold tabular-nums"><?= e(php_money($folio['paidMinor'])) ?></dd></div>
             <div><dt class="text-ink-600">Refunded</dt><dd class="font-semibold tabular-nums"><?= e(php_money($folio['refundedMinor'])) ?></dd></div>
             <div><dt class="text-ink-600">Balance</dt><dd class="font-bold tabular-nums <?= $folio['balanceMinor'] > 0 ? 'text-red-800' : 'text-emerald-800' ?>"><?= e(php_money($folio['balanceMinor'])) ?></dd></div>
           <?php } else { ?>
             <div><dt class="text-ink-600">Booked total</dt><dd class="font-semibold tabular-nums"><?= e(php_money((int) $r['amountMinor'])) ?></dd><dd class="text-xs text-ink-600">includes 12% VAT</dd></div>
-            <div><dt class="text-ink-600">Payment</dt><dd><?= badge($r['guarantee']) ?></dd></div>
+            <?php if ($billOpening) { ?><div><dt class="text-ink-600">Paid</dt><dd class="font-semibold tabular-nums"><?= e(php_money($folio['paidMinor'])) ?></dd></div><div class="col-span-2"><dd class="text-sm text-ink-600">The bill is being opened. Charges show here in a few seconds.</dd></div>
+            <?php } else { ?><div><dt class="text-ink-600">Payment</dt><dd><?= $paying ? '<span class="badge badge-green">Received</span>' : badge($r['guarantee']) ?></dd></div><?php } ?>
           <?php } ?>
         </dl>
         <?php if ($hasMoney) { ?>
@@ -84,7 +86,7 @@ $balance = $folio ? (int) $folio['balanceMinor'] : null; ?>
       </section>
     </div>
     <div class="space-y-5">
-      <?php if ($r['status'] === 'HELD' && $isFront) { ?>
+      <?php if ($r['status'] === 'HELD' && $isFront && !$syncing) { ?>
         <section class="card card-pad" aria-labelledby="h-h"><h2 id="h-h" class="text-lg font-semibold">Room on hold</h2>
           <p class="mt-1 text-sm text-ink-600">Ends <?= e(dt($r['holdExpiresAt'])) ?><?= $holdMin !== null ? ' (' . ($holdMin === 0 ? 'less than a minute left' : plural($holdMin, 'minute') . ' left') . ')' : '' ?>.</p>
           <?= form_open($c, '/staff/reservations/' . $id . '/onsite-payment', 'mt-3 space-y-3', 'data-confirm="Record a payment of ' . e(php_money($r['amountMinor'])) . ' for booking ' . e($r['code']) . '?"') ?>
@@ -137,7 +139,7 @@ $balance = $folio ? (int) $folio['balanceMinor'] : null; ?>
       <?php } ?>
 
       <?php if ($isFront && !$syncing && ($cancel['allowed'] || $noShowDue)) { ?>
-        <details class="card card-pad"><summary class="cursor-pointer text-sm font-semibold text-ink-950">More actions: cancel or no-show</summary>
+        <details class="card card-pad"><summary class="cursor-pointer text-sm font-semibold text-ink-950"><?= $cancel['allowed'] && $noShowDue ? 'More actions: cancel or no-show' : ($cancel['allowed'] ? 'More actions: cancel the booking' : 'More actions: mark as no-show') ?></summary>
           <?php if ($cancel['allowed']) { ?>
             <p class="mt-2 text-sm text-ink-700"><?= $r['status'] === 'HELD' ? 'No charge for a hold.' : ($cancel['free'] ? 'Free cancellation still applies.' : 'Free cancellation ended. Penalty: ' . e(php_money($cancel['penaltyMinor'])) . '.') ?></p>
             <?= form_open($c, '/staff/reservations/' . $id . '/cancel', 'mt-3 space-y-3', 'data-confirm="Cancel booking ' . e($r['code']) . '?"') ?>

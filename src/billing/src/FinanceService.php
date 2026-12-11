@@ -100,7 +100,7 @@ final class FinanceService
         return Tx::run($this->pdo, function () use ($reservation, $rid, $method, $user, $ip): array {
             Db::call($this->pdo, 'usp_payment_lockReservation', ['reservation_id' => $rid]);   // one payment of this booking at a time
             if (Db::call($this->pdo, 'usp_payment_hasCapturedForUpdate', ['reservation_id' => $rid])->fetchColumn() !== false) {
-                throw new ApiException(409, 'ALREADY_PAID', 'This reservation already has a captured payment');
+                throw new ApiException(409, 'ALREADY_PAID', 'This booking is already paid. It will show as confirmed in a few seconds.');
             }
             $pid = Uuid::v4();
             $amount = (int) $reservation['amountMinor'];

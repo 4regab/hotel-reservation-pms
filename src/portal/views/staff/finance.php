@@ -36,19 +36,22 @@ $refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJEC
       <tbody><?php foreach ($payments as $p) { [$code, $name] = $codes[$p['reservationId']] ?? ['?', '']; $open = $p['status'] === 'CAPTURED' && !$p['reconciledAt']; ?>
         <tr><td class="cell-title"><a class="code" href="/staff/reservations/<?= e($p['reservationId']) ?>"><?= e($code) ?></a><span class="ml-1 text-sm font-normal text-ink-700 md:ml-0 md:block md:text-xs md:text-ink-600"><?= e($name) ?></span></td>
           <td data-label="Date" class="whitespace-nowrap"><?= e(d($p['day'])) ?></td>
-          <td data-label="How"><?= e(staff_method($p['method'], $p['provider'])) ?><p class="break-all font-mono text-xs text-ink-600"><?= e($p['providerPaymentId']) ?></p></td>
+          <td data-label="How"><?= e(staff_method($p['method'], $p['provider'])) ?><?php if (!str_starts_with((string) $p['providerPaymentId'], 'onsite-')) { ?><p class="max-w-48 truncate font-mono text-xs text-ink-600" title="<?= e($p['providerPaymentId']) ?>"><?= e($p['providerPaymentId']) ?></p><?php } ?></td>
           <td data-label="Amount" class="num whitespace-nowrap font-semibold"><?= e(php_money($p['amountMinor'])) ?></td>
           <td data-label="Status"><div class="flex flex-wrap gap-1"><?= badge($p['status']) ?><?php if ($p['refundStatus']) { ?><span class="badge badge-amber">Refund: <?= e(strtolower($refundWord[$p['refundStatus']] ?? $p['refundStatus'])) ?></span><?php } ?><?= $p['reconciledAt'] ? '<span class="badge badge-slate">Matched</span>' : ($open ? '<span class="badge badge-amber">Not matched</span>' : '') ?></div></td>
           <td class="cell-action">
             <?php if ($open) { echo form_open($c, '/staff/finance/reconcile/' . $p['paymentId'], 'inline') . back_field() . '<button class="btn btn-secondary btn-sm">Match<span class="sr-only"> payment ' . e($code) . '</span></button></form>'; } ?>
             <?php if ($p['status'] === 'CAPTURED' && !$p['refundStatus']) { ?><details><summary class="btn btn-ghost btn-sm cursor-pointer">Refund<span class="sr-only"> for <?= e($code) ?></span></summary>
-              <?= form_open($c, '/staff/finance/refunds', 'mt-2 w-full space-y-2 rounded-lg border border-ink-200 bg-white p-3 sm:w-72', 'data-confirm="Ask a manager to approve a refund for booking ' . e($code) . '?"') . back_field() ?>
+              <?= form_open($c, '/staff/finance/refunds', 'mt-2 w-full space-y-2 rounded-lg border border-ink-200 bg-white p-3 sm:w-72', 'data-confirm="Ask a manager to approve a refund of {amount} for booking ' . e($code) . '?"') . back_field() ?>
                 <input type="hidden" name="paymentId" value="<?= e($p['paymentId']) ?>">
-                <?= field('Amount (PHP)', 'amount', 'text', number_format($p['amountMinor'] / 100, 2, '.', ''), 'required inputmode="decimal"') ?>
-                <?= select_field('Reason', 'reason', ['GOODWILL' => 'Goodwill', 'OVERCHARGE' => 'Overcharge', 'DUPLICATE_PAYMENT' => 'Duplicate payment', 'SERVICE_ISSUE' => 'Service issue'], 'GOODWILL') ?>
+                <?= field('Amount (PHP)', 'amount', 'text', '', 'required inputmode="decimal" placeholder="Up to ' . e(number_format($p['amountMinor'] / 100, 2)) . '"') ?>
+                <?= select_field('Reason', 'reason', ['' => 'Choose a reason', 'GOODWILL' => 'Goodwill', 'OVERCHARGE' => 'Overcharge', 'DUPLICATE_PAYMENT' => 'Duplicate payment', 'SERVICE_ISSUE' => 'Service issue'], '', 'required') ?>
                 <button class="btn btn-primary btn-sm w-full">Ask manager to approve</button></form></details><?php } ?>
           </td></tr>
       <?php } ?></tbody></table></div>
+    <?php $payPages = (int) ceil(max(1, $payTotal) / $per); $payLink = fn (int $pg) => '/staff/finance?' . http_build_query(array_filter(['tab' => 'payments', 'from' => $from, 'to' => $to, 'show' => $show, 'bq' => $bq, 'page' => $pg > 1 ? $pg : null], fn ($v) => $v !== null && $v !== '')); ?>
+    <p class="mt-3 text-sm text-ink-600">Showing <?= e(($page - 1) * $per + 1) ?> to <?= e(($page - 1) * $per + count($payments)) ?> of <?= e($payTotal) ?>.
+      <?php if ($page > 1) { ?><a class="link ml-2" href="<?= e($payLink($page - 1)) ?>">Newer</a><?php } ?><?php if ($page < $payPages) { ?><a class="link ml-2" href="<?= e($payLink($page + 1)) ?>">Older</a><?php } ?></p>
   <?php } else { ?><div class="mt-4"><?= staff_empty('No payments in this range.') ?></div><?php } ?>
 
 <?php } elseif ($tab === 'refunds') {
@@ -77,7 +80,7 @@ $refundCls = ['REQUESTED' => 'badge-amber', 'COMPLETED' => 'badge-green', 'REJEC
   </form>
   <?php if ($exports) { ?><div class="table-wrap mt-4"><table class="table table-stack"><caption class="sr-only">Exports</caption>
     <thead><tr><th scope="col">Batch</th><th scope="col">Period</th><th scope="col" class="num">Lines</th><th scope="col" class="num">Net total</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Download</span></th></tr></thead>
-    <tbody><?php foreach ($exports as $x) { ?><tr><td class="cell-title"><span class="code"><?= e($x['batchRef']) ?></span><p class="break-all font-mono text-xs font-normal text-ink-600">sha256 <?= e(substr($x['checksum'], 0, 12)) ?>...</p></td><td data-label="Period" class="whitespace-nowrap"><?= e(d_short($x['periodFrom'])) ?> to <?= e(d($x['periodTo'])) ?></td><td data-label="Lines" class="num"><?= e($x['rowCount']) ?></td><td data-label="Net total" class="num whitespace-nowrap font-semibold"><?= e(php_money($x['totalMinor'])) ?></td><td data-label="Status"><?= badge($x['status']) ?></td>
+    <tbody><?php foreach ($exports as $x) { ?><tr><td class="cell-title"><span class="code"><?= e($x['batchRef']) ?></span><p class="break-all font-mono text-xs font-normal text-ink-600">sha256 <?= e(substr($x['checksum'], 0, 12)) ?>...</p></td><td data-label="Period" class="whitespace-nowrap"><?= e(d_range($x['periodFrom'], $x['periodTo'])) ?></td><td data-label="Lines" class="num"><?= e($x['rowCount']) ?></td><td data-label="Net total" class="num whitespace-nowrap font-semibold"><?= e(php_money($x['totalMinor'])) ?></td><td data-label="Status"><?= badge($x['status']) ?></td>
       <td class="cell-action"><?php if ($x['status'] === 'APPROVED') { ?><a class="btn btn-primary btn-sm" href="/staff/finance/exports/<?= e($x['exportId']) ?>/download"><?= icon('download', 'size-4') ?> CSV<span class="sr-only"> <?= e($x['batchRef']) ?></span></a><?php } elseif ($x['status'] === 'REQUESTED') { echo $mgr && $x['requestedBy'] !== $me ? '<a class="btn btn-secondary btn-sm" href="/staff/approvals#a-e">Approve</a>' : '<span class="text-xs text-ink-600">Waiting for a manager</span>'; } ?></td></tr><?php } ?></tbody></table></div>  <?php } else { ?><div class="mt-4"><?= staff_empty('No exports yet. Prepare one above once a day has ended.') ?></div><?php } ?>
 <?php } ?>
 </div>

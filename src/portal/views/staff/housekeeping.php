@@ -36,7 +36,7 @@ $repair = function (array $room) use ($blocks, $today): string {
     $txt = $wait ? 'Repair asked, waiting for the manager' : ($b['startDate'] > $today ? 'Repair from ' . d_short($b['startDate']) . ' to ' . d_short($b['endDate']) : 'Blocked for repair until ' . d_short($b['endDate']));
     return '<p class="text-xs font-medium ' . ($wait ? 'text-amber-900' : 'text-ink-800') . '">' . e($txt) . '<span class="font-normal text-ink-600"> &middot; ' . e(mb_strimwidth($b['reason'], 0, 60, '...')) . '</span></p>';
 };
-$act = function (array $room, ?array $task, bool $withReport = true) use ($c, $me, $readOnly): string {
+$act = function (array $room, ?array $task, bool $withReport = true) use ($c, $me, $readOnly, $blocks, $today): string {
     if ($readOnly) { return ''; }
     $id = $room['roomId'];
     $btn = fn (string $action, string $label, string $extra = '', string $cls = 'btn-secondary') => form_open($c, $action, 'inline') . $extra . '<button class="btn ' . $cls . ' btn-sm">' . e($label) . '<span class="sr-only"> room ' . e($room['roomNumber']) . '</span></button></form>';
@@ -49,7 +49,10 @@ $act = function (array $room, ?array $task, bool $withReport = true) use ($c, $m
         $own = $task['assignee'] === $me;   // nobody inspects their own cleaning, managers included
         $main .= $own ? '<span class="text-xs text-ink-600">Another person must inspect</span>' : $btn('/staff/housekeeping/tasks/' . $task['taskId'] . '/inspect', 'Inspect and release', '', 'btn-primary');
     }
-    if ($room['readiness'] === 'OUT_OF_SERVICE') { $main .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Back in service', $st('DIRTY'), 'btn-secondary'); }
+    $running = ($blocks[$room['roomId']][0] ?? null);
+    $running = $running && $running['status'] === 'APPROVED' && $running['startDate'] <= $today ? $running : null;   // a repair that is running today
+    if ($room['readiness'] === 'OUT_OF_SERVICE' && $running) { $main .= '<span class="text-xs text-ink-600">Blocked by maintenance until ' . e(d_short($running['endDate'])) . '</span>'; }
+    elseif ($room['readiness'] === 'OUT_OF_SERVICE') { $main .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Back in service', $st('DIRTY'), 'btn-secondary'); }
     if ($room['readiness'] === 'READY') { $more .= $btn('/staff/housekeeping/rooms/' . $id . '/status', 'Mark dirty', $st('DIRTY'), 'btn-ghost w-full justify-start'); }
 
     if (in_array($room['readiness'], ['READY', 'DIRTY'], true)) {
@@ -59,30 +62,31 @@ $act = function (array $room, ?array $task, bool $withReport = true) use ($c, $m
             . $st('OUT_OF_SERVICE') . '<div><label class="label" for="oos-' . e($id) . '">Why?</label><input class="input" id="oos-' . e($id) . '" name="reason" required maxlength="120"></div><button class="btn btn-secondary btn-sm">Confirm</button></form></details>';
     }
     // A repair can be reported from every room's row. The rest (mark dirty, out of service) sit under More, only where they apply.
-    if ($withReport) { $main .= '<a class="btn btn-ghost btn-sm" href="/staff/housekeeping?report=' . e($id) . '#report">Report a problem<span class="sr-only"> in room ' . e($room['roomNumber']) . '</span></a>'; }
+    $reportLink = '<a class="btn btn-ghost btn-sm w-full justify-start" data-report-room="' . e($id) . '" href="/staff/housekeeping?report=' . e($id) . '#report">Report a problem<span class="sr-only"> in room ' . e($room['roomNumber']) . '</span></a>';
+    if ($withReport) { $more .= $reportLink; }
     return $main . ($more !== '' ? '<details class="more" data-menu="more"><summary class="btn btn-ghost btn-sm cursor-pointer">More<span class="sr-only"> for room ' . e($room['roomNumber']) . '</span></summary><div class="more-pop">' . $more . '</div></details>' : '');
 };
 $notReady = ($counts['DIRTY'] ?? 0) + ($counts['CLEANING'] ?? 0);
-$strip = ['READY' => 'Ready', 'OCCUPIED' => 'Occupied', 'DIRTY' => 'To clean', 'CLEANING' => 'In cleaning', 'OUT_OF_SERVICE' => 'Out of service']; ?>
+$strip = ['READY' => 'Ready', 'OCCUPIED' => 'Occupied', 'DIRTY' => 'To clean', 'CLEANING' => 'Cleaning or inspection', 'OUT_OF_SERVICE' => 'Out of service']; ?>
 <div class="container-page pb-4 pt-8 sm:pt-10">
   <div class="staff-head">
     <div><h1 class="page-title">Housekeeping</h1>
       <p class="page-sub"><?= $readOnly ? 'Which rooms are ready for arriving guests. Housekeeping changes this board.' : e($notReady . ($notReady === 1 ? ' room is' : ' rooms are') . ' not ready.') ?></p></div>
-    <?php if (!$readOnly) { ?><a class="btn btn-secondary" href="/staff/housekeeping?report=1#report">Report a problem</a><?php } ?>
+    <?php if (!$readOnly) { ?><a class="btn btn-secondary" data-report-room="" href="/staff/housekeeping?report=1#report">Report a problem</a><?php } ?>
   </div>
   <div class="kpi-strip mt-5 grid-cols-5" role="list" aria-label="Room counts">
     <?php foreach ($strip as $k => $label) { ?><div class="kpi-cell" role="listitem"><p class="kpi-label"><?= e($label) ?></p><p class="kpi-value"><?= e($counts[$k] ?? 0) ?></p></div><?php } ?>
   </div>
 
   <?php if (!$readOnly) { $pick = $report !== '' && isset($roomById[$report]) ? $report : ''; ?>
-    <details id="report" class="card card-pad mt-6 scroll-mt-20"<?= $report !== '' ? ' open' : '' ?>>
+    <details id="report" class="card card-pad mt-6 scroll-mt-20"<?= $report !== '' ? ' open' : ' hidden' ?>>
       <summary class="cursor-pointer text-sm font-semibold text-ink-950">Report a problem</summary>
       <p class="page-sub">Say which room and when it should not be sold. If a guest is in the way, the manager decides.</p>
       <?= form_open($c, '/staff/maintenance', 'mt-4 grid gap-4 sm:grid-cols-2', 'data-date-pair') ?>
         <input type="hidden" name="requestId" value="<?= e($requestId) ?>">
         <input type="hidden" name="back" value="/staff/housekeeping">
         <div class="sm:col-span-2"><label class="label" for="r-room">Room</label><select class="input" id="r-room" name="roomId" required><option value="">Choose a room</option>
-          <?php foreach ($rooms as $rm) { ?><option value="<?= e($rm['roomId']) ?>"<?= $rm['roomId'] === $pick ? ' selected' : '' ?>>Room <?= e($rm['roomNumber']) ?> (floor <?= e($rm['floor']) ?>)</option><?php } ?></select></div>
+          <?php foreach ($rooms as $rm) { ?><option value="<?= e($rm['roomId']) ?>"<?= $rm['roomId'] === $pick ? ' selected' : '' ?>>Room <?= e($rm['roomNumber']) ?> (floor <?= e($rm['floor']) ?>)<?= !empty($blocks[$rm['roomId']]) ? ' - repair already reported' : '' ?></option><?php } ?></select></div>
         <?= field('From', 'startDate', 'date', $today, 'required min="' . e($today) . '" data-checkin') ?>
         <?= field('Until (the room is back on this date)', 'endDate', 'date', plus_days($today, 1), 'required min="' . e(plus_days($today, 1)) . '" data-checkout') ?>
         <div class="sm:col-span-2"><?= textarea_field('What is wrong?', 'reason', '', 'required maxlength="200"', 'For example: bathroom tap leaks, air conditioning not cooling.') ?></div>
@@ -108,8 +112,13 @@ $strip = ['READY' => 'Ready', 'OCCUPIED' => 'Occupied', 'DIRTY' => 'To clean', '
     <?php } ?>
   </div>
 
+  <?php // Housekeeping and the manager see the rooms that need something first; the full list is one tap away. Reception has no actions, so it gets every room.
+  $needs = fn (array $rm) => !in_array($rm['readiness'], ['READY', 'OCCUPIED'], true) || !empty($blocks[$rm['roomId']]);
+  $showAll = $readOnly || $c->q('rooms') === 'all';
+  $needCount = 0; foreach ($floors as $fr) { foreach ($fr as $rm) { if ($needs($rm)) { $needCount++; } } } ?>
   <div class="section-head"><h2>All rooms by floor</h2></div>
-  <?php foreach ($floors as $floor => $floorRooms) { ?>
+  <?php if (!$readOnly) { ?><nav aria-label="Which rooms to list" class="tabs mt-3"><a class="tab" href="/staff/housekeeping" <?= !$showAll ? 'aria-current="page"' : '' ?>>Needs action (<?= e($needCount) ?>)</a><a class="tab" href="/staff/housekeeping?rooms=all" <?= $showAll ? 'aria-current="page"' : '' ?>>All rooms</a></nav><?php if (!$showAll && $needCount === 0) { ?><div class="mt-3"><?= staff_empty('Every room is ready or occupied.') ?></div><?php } } ?>
+  <?php foreach ($floors as $floor => $floorRooms) { $floorRooms = $showAll ? $floorRooms : array_values(array_filter($floorRooms, $needs)); if (!$floorRooms) { continue; } ?>
     <div class="table-wrap mt-3"><table class="table table-stack lg:table-fixed"><caption class="px-4 py-2 text-left text-xs font-medium text-ink-600">Floor <?= e($floor) ?></caption>
       <thead><tr><th scope="col" class="lg:w-20">Room</th><th scope="col" class="lg:w-48">Type</th><th scope="col" class="lg:w-40">Status</th><th scope="col">Repair</th><th scope="col" class="lg:w-[28rem]"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>

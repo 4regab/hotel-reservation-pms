@@ -1,4 +1,4 @@
-<?php /** @var Portal\Web\Ctx $c @var array $t @var array $stay @var string $quote @var int $nights @var int $total @var string $idem @var string $back @var ?array $account @var array $values @var array $errors @var ?string $formError @var array $terms */
+<?php /** @var Portal\Web\Ctx $c @var array $t @var array $stay @var string $quote @var int $nights @var int $total @var string $idem @var string $back @var ?array $account @var array $values @var array $errors @var ?string $formError @var array $terms @var bool $ack */
 $maxGuests = (int) $t['maxGuests'] * (int) $stay['rooms'];
 $v = $values + ['fullName' => (string) ($account['full_name'] ?? ''), 'phone' => (string) ($account['phone'] ?? ''), 'adults' => (string) min((int) $stay['adults'], $maxGuests), 'specialRequests' => ''];
 $err = fn (string $f): string => $errors[$f] ?? '';
@@ -39,9 +39,9 @@ $rooms = (int) $stay['rooms']; ?>
         <?= textarea_field('Special requests (optional)', 'specialRequests', $v['specialRequests'], 'maxlength="300"', 'We pass requests to the front desk. We cannot always promise them.') ?>
         <?php if (!$terms['free']) { ?>
           <div class="alert alert-warn space-y-3" role="group" aria-labelledby="nr-h">
-            <p id="nr-h" class="text-base font-semibold">This booking cannot be refunded</p>
+            <p id="nr-h" class="text-base font-semibold"><?= e($terms['title']) ?></p>
             <p><?= e($terms['text']) ?></p>
-            <?= checkbox_field('I understand and want to continue.', 'ackNonRefundable', !empty($_POST['ackNonRefundable']), 'required' . ($err('ackNonRefundable') !== '' ? ' aria-invalid="true" aria-describedby="f-ackNonRefundable-error"' : '')) ?>
+            <?= checkbox_field('I understand and want to continue.', 'ackNonRefundable', $ack, 'required' . ($err('ackNonRefundable') !== '' ? ' aria-invalid="true" aria-describedby="f-ackNonRefundable-error"' : '')) ?>
             <?php if ($err('ackNonRefundable') !== '') { ?><p class="text-sm font-medium text-red-800" id="f-ackNonRefundable-error"><?= e($err('ackNonRefundable')) ?></p><?php } ?>
           </div>
         <?php } else { ?>

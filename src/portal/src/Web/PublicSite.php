@@ -145,26 +145,56 @@ final class PublicSite
             return View::redirect('/search');
         }
         // Back from the payment page lands here again. If this guest already holds this exact stay, go on to pay instead of holding it twice.
-        foreach ($c->svc('booking', 'GET', '/internal/reservations?status=HELD&limit=20')['reservations'] as $h) {
-            if ($h['roomTypeId'] === $info['roomTypeId'] && $h['checkIn'] === $in && $h['checkOut'] === $out && $h['quantity'] === $rooms && strtotime((string) $h['holdExpiresAt']) > time()) {
-                return View::redirect('/book/pay/' . $h['reservationId']);
-            }
+        $held = self::heldFor($c, $info, $in, $out, $rooms);
+        if ($held !== null) {
+            return View::redirect('/book/pay/' . $held);
+        }
+        // A form that had a mistake comes back here (post, redirect, get) with what was typed, so Back and reload never ask to send it again.
+        $kept = $c->takeStash('bookForm');
+        if ($kept !== null && ($kept['quote'] ?? '') === $c->q('quote')) {
+            return self::detailsPage($c, $info, $stay, $c->q('quote'), (int) $c->q('total'), (array) $kept['values'], (array) $kept['errors'], $kept['formError'], 200, (string) $kept['idem'], (bool) $kept['ack']);
         }
         return self::detailsPage($c, $info, $stay, $c->q('quote'), (int) $c->q('total'), [], [], null, 200);
     }
 
+    /** The id of this guest's live hold for exactly this stay, if there is one. */
+    private static function heldFor(Ctx $c, array $info, string $in, string $out, int $rooms): ?string
+    {
+        foreach ($c->svc('booking', 'GET', '/internal/reservations?status=HELD&limit=20')['reservations'] as $h) {
+            if ($h['roomTypeId'] === $info['roomTypeId'] && $h['checkIn'] === $in && $h['checkOut'] === $out && $h['quantity'] === $rooms && strtotime((string) $h['holdExpiresAt']) > time()) {
+                return (string) $h['reservationId'];
+            }
+        }
+        return null;
+    }
+
+    /** The cancellation terms for a stay not yet booked. Only the price shown is used, so it is for display; the saved quote sets the real price. */
+    private static function termsFor(array $info, array $stay, int $total): array
+    {
+        $total = $total > 0 ? $total : (int) $info['nightlyMinor'] * (int) $stay['rooms'] * \Portal\Fmt::nights($stay['checkIn'], $stay['checkOut']);
+        return cancel_terms($stay['checkIn'], (int) $info['freeCancelHours'], min($total, (int) $info['nightlyMinor'] * (int) $stay['rooms']), null, $total);
+    }
+
+    /** Keep the form's answers for one page view and show the details page again at its own address. */
+    private static function bounceToDetails(Ctx $c, array $stay, string $quote, string $typeId, int $total, array $kept): array
+    {
+        $c->stash('bookForm', $kept + ['quote' => $quote]);
+        return View::redirect('/book/details?' . http_build_query([
+            'quote' => $quote, 'type' => $typeId, 'checkIn' => $stay['checkIn'], 'checkOut' => $stay['checkOut'], 'adults' => $stay['adults'], 'rooms' => $stay['rooms'], 'total' => $total,
+        ]));
+    }
+
     /** @param array<string,string> $values what the guest typed @param array<string,string> $errors field => message */
-    private static function detailsPage(Ctx $c, array $info, array $stay, string $quote, int $total, array $values, array $errors, ?string $formError, int $status): array
+    private static function detailsPage(Ctx $c, array $info, array $stay, string $quote, int $total, array $values, array $errors, ?string $formError, int $status, ?string $idem = null, bool $ack = false): array
     {
         $nights = \Portal\Fmt::nights($stay['checkIn'], $stay['checkOut']);
         if ($total <= 0) {
             $total = (int) $info['nightlyMinor'] * (int) $stay['rooms'] * $nights;   // display only; the saved quote sets the real price
         }
-        $first = min($total, (int) $info['nightlyMinor'] * (int) $stay['rooms']);
         return View::page($c, 'book_details', [
-            't' => $info, 'stay' => $stay, 'quote' => $quote, 'nights' => $nights, 'total' => $total, 'idem' => Uuid::v4(),
+            't' => $info, 'stay' => $stay, 'quote' => $quote, 'nights' => $nights, 'total' => $total, 'idem' => $idem ?? Uuid::v4(), 'ack' => $ack,
             'back' => '/search?' . http_build_query($stay), 'account' => $c->account(), 'values' => $values, 'errors' => $errors, 'formError' => $formError,
-            'terms' => cancel_terms($stay['checkIn'], (int) $info['freeCancelHours'], $first),
+            'terms' => self::termsFor($info, $stay, $total),
         ], 'Your details', $status);
     }
 
@@ -185,7 +215,13 @@ final class PublicSite
             $c->flash('error', 'Please pick a room again.');
             return View::redirect($back);
         }
+        // An old copy of this form (second tab, double click) must not make a second hold: go to the hold we already have.
+        $held = self::heldFor($c, $info, $stay['checkIn'], $stay['checkOut'], $rooms);
+        if ($held !== null) {
+            return View::redirect('/book/pay/' . $held);
+        }
         $total = (int) $c->post('totalMinor');
+        $idem = Uuid::isValid($c->post('idem')) ? $c->post('idem') : '';
         $values = ['fullName' => $name, 'phone' => $phone, 'adults' => (string) $adults, 'specialRequests' => $c->post('specialRequests')];
         $max = (int) $info['maxGuests'] * $rooms;
         $errors = [];
@@ -198,14 +234,16 @@ final class PublicSite
         if ($adults < 1 || $adults > $max) {
             $errors['adults'] = 'Choose from 1 to ' . $max . ' guests.';
         }
-        if (!cancel_window($stay['checkIn'], (int) $info['freeCancelHours'])['free'] && !$c->postFlag('ackNonRefundable')) {
-            $errors['ackNonRefundable'] = 'Tick the box to show you understand this booking cannot be refunded.';
+        $terms = self::termsFor($info, $stay, $total);
+        if (!$terms['free'] && !$c->postFlag('ackNonRefundable')) {
+            $errors['ackNonRefundable'] = $terms['ack'];
         }
+        $again = fn (array $errs, ?string $formError) => self::bounceToDetails($c, $stay, $quote, (string) $info['roomTypeId'], $total,
+            ['idem' => $idem !== '' ? $idem : Uuid::v4(), 'values' => $values, 'errors' => $errs, 'formError' => $formError, 'ack' => $c->postFlag('ackNonRefundable')]);
         if ($errors) {
-            return self::detailsPage($c, $info, $stay, $quote, $total, $values, $errors, null, 422);
+            return $again($errors, null);
         }
-        $idem = $c->post('idem');
-        if (!Uuid::isValid($idem)) {
+        if ($idem === '') {
             $c->flash('error', 'This form is out of date. Please pick the room again.');
             return View::redirect($back);
         }
@@ -223,13 +261,16 @@ final class PublicSite
             if ($e->status === 401) {
                 throw $e;
             }
+            if ($e->errorCode === 'IDEMPOTENCY_KEY_REUSED' && ($held = self::heldFor($c, $info, $stay['checkIn'], $stay['checkOut'], $rooms)) !== null) {
+                return View::redirect('/book/pay/' . $held);   // this very form was already sent: the room is held
+            }
             if ($e->status === 409 || in_array($e->errorCode, ['INVALID_QUOTE', 'QUOTE_MISMATCH', 'UNKNOWN_ROOM_TYPE', 'INVENTORY_CONFLICT', 'INSUFFICIENT_STOCK'], true)) {
                 $c->flash('error', in_array($e->errorCode, ['INVENTORY_CONFLICT', 'INSUFFICIENT_STOCK'], true) || $e->status === 409
                     ? 'Sorry, that room was just taken for those dates. Here is what is still free.'
                     : 'That price expired. Here are fresh prices for the same dates.');
                 return View::redirect($back);
             }
-            return self::detailsPage($c, $info, $stay, $quote, $total, $values, [], Ctx::friendly($e), $e->status >= 500 ? $e->status : 422);
+            return $again([], Ctx::friendly($e));
         }
     }
     public static function pay(Ctx $c, string $id): array

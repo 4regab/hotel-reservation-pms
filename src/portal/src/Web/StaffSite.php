@@ -163,6 +163,11 @@ final class StaffSite
         // Payments, refunds and charges for every booking, so "where is the money?" can be answered at the desk.
         [$st, $receipt] = $c->svcRaw('billing', 'GET', '/internal/receipts/' . $r['reservationId']);
         $receipt = $st === 200 ? $receipt : null;
+        // A walk-in payment is recorded at once, but the booking confirms a few seconds later. Until then never offer the payment again.
+        $paying = $r['status'] === 'HELD' && $receipt !== null && $receipt['payments'] !== [];
+        if ($paying) {
+            $syncing = true;
+        }
         if ($r['status'] === 'CONFIRMED' && in_array($role, ['reception', 'manager'], true)) {
             $readyRooms = array_values(array_filter($c->svc('roomops', 'GET', '/internal/rooms?roomTypeId=' . $r['roomTypeId'])['rooms'], fn ($x) => $x['readiness'] === 'READY'));
             if ($r['checkIn'] > today()) {
@@ -174,7 +179,7 @@ final class StaffSite
         $cancel = GuestSite::cancelPreview($r);
         $noShowDue = $r['status'] === 'CONFIRMED' && time() >= \Lib\Dates::arrivalAt($r['checkIn']) + 4 * 3600;
         return View::page($c, 'staff/reservation', ['r' => $r, 'folio' => $folio, 'stay' => $stay, 'ready' => $readyRooms, 'override' => $override, 'cancel' => $cancel, 'noShowDue' => $noShowDue, 'startedAt' => gmdate('c'),
-            'syncing' => $syncing, 'receipt' => $receipt], 'Booking ' . $r['code']);
+            'syncing' => $syncing, 'paying' => $paying, 'receipt' => $receipt], 'Booking ' . $r['code']);
     }
     private static function back(string $id): string
     {

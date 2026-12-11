@@ -4,7 +4,8 @@ use Portal\Hotel;
 $ph = room_photo_by_slug((string) $r['roomTypeSlug'], (string) $r['roomTypeName']);
 $id = e($r['reservationId']);
 $upcoming = in_array($r['status'], ['CONFIRMED', 'CHECKED_IN'], true);
-$arrival = $upcoming || $r['status'] === 'HELD';
+$inHouse = $r['status'] === 'CHECKED_IN';
+$arrival = ($upcoming && !$inHouse) || $r['status'] === 'HELD';
 $m = booking_money($r, $receipt); ?>
 <div class="container-page max-w-3xl pb-4 pt-8 sm:pt-10">
   <nav aria-label="Breadcrumb" class="flex items-center text-sm text-ink-600"><a class="link inline-flex min-h-11 items-center" href="/account">My bookings</a> <span aria-hidden="true" class="mx-1.5">/</span> <?= e($r['roomTypeName']) ?></nav>
@@ -22,6 +23,8 @@ $m = booking_money($r, $receipt); ?>
   <div class="no-print mt-6 flex flex-wrap items-center gap-3">
     <?php if ($r['status'] === 'HELD') { ?>
       <a class="btn btn-primary" href="/book/pay/<?= $id ?>">Pay now</a>
+    <?php } elseif ($inHouse) { ?>
+      <a class="btn btn-primary" href="<?= e(Hotel::telHref()) ?>">Call the front desk</a>
     <?php } elseif ($upcoming) { ?>
       <a class="btn btn-primary" href="<?= e(Hotel::directionsUrl()) ?>" target="_blank" rel="noopener">Get directions<span class="sr-only"> (opens Google Maps in a new tab)</span></a>
     <?php } else { ?>
@@ -31,18 +34,20 @@ $m = booking_money($r, $receipt); ?>
       <a class="btn btn-secondary btn-sm" href="/account/bookings/<?= $id ?>/confirmation"><?= icon('print', 'size-4') ?> Print</a>
       <a class="btn btn-secondary btn-sm" href="/account/bookings/<?= $id ?>/confirmation?download=1"><?= icon('download', 'size-4') ?> Download</a>
       <a class="btn btn-secondary btn-sm" href="/account/bookings/<?= $id ?>/receipt">Receipt</a>
-      <?php if ($r['status'] !== 'CHECKED_OUT') { ?><a class="btn btn-secondary btn-sm" href="/account/bookings/<?= $id ?>/calendar">Add to calendar</a><?php } ?>
+      <?php if (!in_array($r['status'], ['CHECKED_IN', 'CHECKED_OUT'], true)) { ?><a class="btn btn-secondary btn-sm" href="/account/bookings/<?= $id ?>/calendar">Add to calendar</a><?php } ?>
     <?php } ?>
   </div>
 
-  <?php $showCode = false; $showHead = false; include __DIR__ . '/partials/booking_summary.php'; ?>
+  <?php if ($inHouse) { ?><p class="mt-4 text-ink-800">Check-out by <?= e(Hotel::CHECK_OUT) ?>, <?= e(d($r['checkOut'])) ?>.</p><?php } ?>
+
+  <?php $showCode = false; $showHead = false; $idNote = true; include __DIR__ . '/partials/booking_summary.php'; ?>
 
   <?php if ($receipt && ($receipt['payments'] || $receipt['refunds'])) { ?>
     <section class="card card-pad mt-6" aria-labelledby="pay-h"><h2 id="pay-h" class="text-lg font-semibold">Payments</h2>
       <ul class="mt-3 divide-y divide-ink-100 text-sm">
-        <?php foreach ($receipt['payments'] as $p) { ?><li class="flex justify-between gap-3 py-2"><span>Payment received <?= e(dt($p['createdAt'])) ?></span><span class="whitespace-nowrap font-medium"><?= e(peso_exact((int) $p['amountMinor'])) ?></span></li><?php } ?>
-        <?php foreach ($receipt['refunds'] as $p) { ?><li class="flex justify-between gap-3 py-2"><span>Refund <?= badge($p['status']) ?></span><span class="whitespace-nowrap font-medium">-<?= e(peso_exact((int) $p['amountMinor'])) ?></span></li><?php } ?>
-        <?php if ($m['closed'] && $m['refund'] > 0 && !$receipt['refunds']) { ?><li class="flex justify-between gap-3 py-2"><span>Refund being processed <?= badge('REQUESTED') ?></span><span class="whitespace-nowrap font-medium">-<?= e(peso_exact($m['refund'])) ?></span></li><?php } ?>
+        <?php foreach ($receipt['payments'] as $p) { ?><li class="flex justify-between gap-3 py-2"><span>Payment received <?= e(dt($p['createdAt'])) ?></span><span class="whitespace-nowrap font-medium">-<?= e(peso_exact((int) $p['amountMinor'])) ?></span></li><?php } ?>
+        <?php foreach ($receipt['refunds'] as $p) { ?><li class="flex justify-between gap-3 py-2"><span><?= $p['status'] === 'COMPLETED' ? 'Refund paid back' . (!empty($p['completedAt']) ? ' ' . e(manila_date($p['completedAt'])) : '') : ($p['status'] === 'REQUESTED' ? 'Refund being processed' : 'Refund declined') ?></span><span class="whitespace-nowrap font-medium">+<?= e(peso_exact((int) $p['amountMinor'])) ?></span></li><?php } ?>
+        <?php if ($m['closed'] && $m['refund'] > 0 && !$receipt['refunds']) { ?><li class="flex justify-between gap-3 py-2"><span>Refund being processed</span><span class="whitespace-nowrap font-medium">+<?= e(peso_exact($m['refund'])) ?></span></li><?php } ?>
       </ul>
     </section>
   <?php } ?>
@@ -55,7 +60,7 @@ $m = booking_money($r, $receipt); ?>
       <?php if ($r['status'] === 'HELD') { ?>
         <p class="mt-2 text-sm text-ink-700">Nothing has been charged. Cancelling releases the room.</p>
       <?php } elseif ($cancel['free']) { ?>
-        <p class="mt-2 text-sm text-ink-700">Free cancellation applies until <?= e(dt($cancel['freeUntil'])) ?>. <?= $cancel['refundMinor'] > 0 ? 'You will be refunded ' . e(peso($cancel['refundMinor'])) . ' to your original payment method.' : '' ?></p>
+        <p class="mt-2 text-sm text-ink-700">Free cancellation applies until <?= e(manila_when((int) strtotime($cancel['freeUntil'] . ' UTC'))) ?> (Manila time). <?= $cancel['refundMinor'] > 0 ? 'You will be refunded ' . e(peso($cancel['refundMinor'])) . ' to your original payment method.' : '' ?></p>
       <?php } else { ?>
         <p class="mt-2 text-sm text-red-900">Free cancellation ended. The first night (<?= e(peso($cancel['penaltyMinor'])) ?>) is kept. <?= $cancel['refundMinor'] > 0 ? 'You will be refunded ' . e(peso($cancel['refundMinor'])) . '.' : '' ?></p>
       <?php } ?>

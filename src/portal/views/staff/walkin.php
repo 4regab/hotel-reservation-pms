@@ -24,6 +24,7 @@
           <?php if ($o['quoteId']) { ?>
             <details class="mt-3"><summary class="btn btn-secondary btn-sm cursor-pointer">Book <?= e($o['name']) ?></summary>
               <?= form_open($c, '/staff/walk-in', 'mt-4 grid gap-3 sm:grid-cols-3 sm:items-end') ?>
+                <h3 class="text-sm font-semibold text-ink-950 sm:col-span-3">Guest details</h3>
                 <input type="hidden" name="quoteId" value="<?= e($o['quoteId']) ?>"><input type="hidden" name="roomTypeId" value="<?= e($o['roomTypeId']) ?>">
                 <input type="hidden" name="checkIn" value="<?= e($res['checkIn']) ?>"><input type="hidden" name="checkOut" value="<?= e($res['checkOut']) ?>"><input type="hidden" name="adults" value="<?= e($res['adults']) ?>"><input type="hidden" name="rooms" value="<?= e($res['quantity']) ?>">
                 <?= field('Guest name', 'fullName', 'text', '', 'required maxlength="120"') ?>

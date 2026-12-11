@@ -1,7 +1,7 @@
 <?php /** @var Portal\Web\Ctx $c @var array $form @var ?array $res @var ?string $error @var bool $searched @var string $focus a room slug to point out */
 $room = $focus; ?>
 <div class="container-page pb-4 pt-8 sm:pt-12">
-  <h1 class="page-title"><?= $res ? 'Rooms for ' . e(stay_range($res['checkIn'], $res['checkOut'])) : 'Find a room' ?></h1>
+  <h1 class="page-title"><?= $res ? 'Rooms for <span class="whitespace-nowrap">' . e(stay_range($res['checkIn'], $res['checkOut'])) . '</span>' : 'Find a room' ?></h1>
   <div id="find" class="mt-6 scroll-mt-6"><?php $uid = 's'; include __DIR__ . '/partials/search_form.php'; ?></div>
 
   <?php if ($error) { ?><p class="alert alert-error mt-6" role="alert"><?= e($error) ?></p><?php } ?>
@@ -17,7 +17,9 @@ $room = $focus; ?>
       $tooSmall = array_values(array_filter($res['options'], fn ($o) => !$o['fits']));
       usort($buyable, fn ($a, $b) => $a['nightlyMinor'] <=> $b['nightlyMinor']);
       $summary = e($nights) . ($nights === 1 ? ' night' : ' nights') . ' &middot; ' . e($res['adults']) . ($res['adults'] === 1 ? ' guest' : ' guests') . ' &middot; ' . e($rooms) . ($rooms === 1 ? ' room' : ' rooms'); ?>
-    <?php if ($near) { ?><p class="alert alert-warn mt-8" role="note"><strong>Non-refundable.</strong> You arrive in less than <?= e($hours) ?> hours, so if you cancel we keep the first night.</p><?php } ?>
+    <?php if ($near) { ?><p class="alert alert-warn mt-8" role="note"><?= $nights === 1
+      ? '<strong>Non-refundable.</strong> You arrive in less than ' . e($hours) . ' hours, so if you cancel we keep the full amount.'
+      : '<strong>First night is non-refundable.</strong> You arrive in less than ' . e($hours) . ' hours, so if you cancel we keep the first night and refund the rest.' ?></p><?php } ?>
     <p class="mt-8 text-ink-700" id="results"><?= $summary ?>. Prices include VAT.</p>
 
     <?php if (!$buyable) { ?>
@@ -40,7 +42,7 @@ $room = $focus; ?>
             <div>
               <p class="font-display text-3xl font-medium tracking-tight text-ink-950 tabular-nums"><?= e(peso((int) $o['totalMinor'])) ?> <span class="text-base font-normal text-ink-600">total</span></p>
               <p class="mt-1 text-sm text-ink-600"><?= e(peso((int) $o['nightlyMinor'])) ?> x <?= e($nights) ?> <?= $nights === 1 ? 'night' : 'nights' ?><?= $rooms > 1 ? ' x ' . e($rooms) . ' rooms' : '' ?>, VAT included</p>
-              <?php if ($near) { ?><p class="mt-2"><span class="badge badge-red">Non-refundable</span></p>
+              <?php if ($near) { $ot = cancel_terms($res['checkIn'], $hours, min((int) $o['totalMinor'], (int) $o['nightlyMinor'] * $rooms), null, (int) $o['totalMinor']); ?><p class="mt-2"><span class="badge badge-red"><?= e($ot['chip']) ?></span></p>
               <?php } else { ?><p class="mt-2 text-sm font-medium text-emerald-800">Free cancellation until <?= e(manila_when($win['until'])) ?></p><?php } ?>
             </div>
             <?= form_open($c, '/book') ?>

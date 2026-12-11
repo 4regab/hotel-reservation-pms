@@ -37,7 +37,7 @@ final class StaffDashboard
             'title' => $title, 'href' => $href, 'linkText' => $linkText, 'rows' => array_slice($items ?? [], 0, $limit), 'empty' => $empty,
             'more' => max(0, count($items ?? []) - $limit), 'failed' => $items === null, 'count' => $items === null ? null : count($items),
         ];
-        $stay = fn (array $r): string => $r['code'] . ' · ' . $r['roomTypeName'] . ($r['quantity'] > 1 ? ' x ' . $r['quantity'] : '') . ' · ' . d_short($r['checkIn']) . ' to ' . d_short($r['checkOut']);
+        $stay = fn (array $r): string => $r['code'] . ' · ' . $r['roomTypeName'] . ($r['quantity'] > 1 ? ' x ' . $r['quantity'] : '') . ' · ' . d_range($r['checkIn'], $r['checkOut']);
         $dash = fn ($v): string => $v === null ? '-' : (string) $v;
 
         $fd = in_array($role, ['reception', 'manager', 'housekeeping'], true) ? $try(fn () => StaffSite::frontDeskLists($c, $today)) : null;
@@ -131,7 +131,7 @@ final class StaffDashboard
             $wait = $blocks === null ? null : array_values(array_filter($blocks, fn ($x) => in_array($x['status'], ['PENDING', 'CONFLICT'], true)));
             $now = $blocks === null ? null : array_values(array_filter($blocks, fn ($x) => $x['status'] === 'APPROVED' && $x['startDate'] <= $today));
             $soon = $blocks === null ? null : array_values(array_filter($blocks, fn ($x) => $x['status'] === 'APPROVED' && $x['startDate'] > $today));
-            $blockRow = fn (array $b, ?array $badge = null) => $row('Room ' . $b['roomNumber'], $b['reason'] . ' · ' . d_short($b['startDate']) . ' to ' . d_short($b['endDate']), '/staff/maintenance', $badge);
+            $blockRow = fn (array $b, ?array $badge = null) => $row('Room ' . $b['roomNumber'], $b['reason'] . ' · ' . d_range($b['startDate'], $b['endDate']), '/staff/maintenance', $badge);
             if ($role === 'maintenance') {
                 $primary = ['Block a room', '/staff/maintenance'];
                 $strip[] = ['Blocked now', $dash($now === null ? null : count($now)), '/staff/maintenance', '', false];
@@ -162,7 +162,8 @@ final class StaffDashboard
                     [$code, $name] = $codes[$p['reservationId']] ?? ['', ''];
                     return $row($name !== '' ? $name : 'Booking', trim($code . ' · ' . d_short((string) $p['day']) . ' · ' . staff_method($p['method'], $p['provider']), ' ·'), '/staff/reservations/' . $p['reservationId'], null, php_money((int) $p['amountMinor']));
                 }, $pay), 'Every payment is matched.', 8);
-                $lists[] = $list('Refunds waiting for a manager', '/staff/finance?tab=refunds&status=REQUESTED', 'View all', $ref === null ? null : array_map(fn ($r) => $row('Refund of ' . php_money((int) $r['amountMinor']), staff_reason($r['reason']) . ' · asked ' . staff_when($r['createdAt']), '/staff/finance?tab=refunds&status=REQUESTED', ['badge-amber', 'Waiting'], php_money((int) $r['amountMinor'])), $ref), 'No refunds are waiting.', 6);
+                $rc = $ref ? $try(fn () => StaffFinance::codesFor($c, array_column(array_slice($ref, 0, 6), 'reservationId'))) ?? [] : [];
+                $lists[] = $list('Refunds waiting for a manager', '/staff/finance?tab=refunds&status=REQUESTED', 'View all', $ref === null ? null : array_map(fn ($r) => $row('Refund of ' . php_money((int) $r['amountMinor']) . (($rc[$r['reservationId']][1] ?? '') !== '' ? ' for ' . $rc[$r['reservationId']][1] : ''), staff_reason($r['reason']) . ' · asked ' . staff_when($r['createdAt']), '/staff/finance?tab=refunds&status=REQUESTED', ['badge-amber', 'Waiting'], php_money((int) $r['amountMinor'])), $ref), 'No refunds are waiting.', 6);
             }
         }
 
@@ -186,16 +187,17 @@ final class StaffDashboard
                 $items[] = [1, 0, $row('Early arrival: ' . ($r['guestName'] ?? 'a guest'), ($r ? $r['code'] . ' · arrives ' . d_short($r['checkIn']) . ' · ' : '') . $o['reason'], '/staff/approvals#a-o', ['badge-amber', 'Waiting'])];
             }
             foreach ($conf ?? [] as $b) {
-                $items[] = [2, 0, $row('Room ' . $b['roomNumber'] . ' block in conflict', $b['reason'] . ' · ' . d_short($b['startDate']) . ' to ' . d_short($b['endDate']), '/staff/approvals#a-m', ['badge-red', 'Needs a decision'])];
+                $items[] = [2, 0, $row('Room ' . $b['roomNumber'] . ' block in conflict', $b['reason'] . ' · ' . d_range($b['startDate'], $b['endDate']), '/staff/approvals#a-m', ['badge-red', 'Needs a decision'])];
             }
+            $rc2 = $refunds ? $try(fn () => StaffFinance::codesFor($c, array_column($refunds, 'reservationId'))) ?? [] : [];
             foreach ($refunds ?? [] as $r) {
-                $items[] = [3, 0, $row('Refund of ' . php_money((int) $r['amountMinor']), staff_reason($r['reason']) . ' · asked ' . staff_when($r['createdAt']), '/staff/approvals#a-ref', ['badge-amber', 'Waiting'])];
+                $items[] = [3, 0, $row('Refund of ' . php_money((int) $r['amountMinor']) . (($rc2[$r['reservationId']][1] ?? '') !== '' ? ' for ' . $rc2[$r['reservationId']][1] : ''), staff_reason($r['reason']) . ' · asked ' . staff_when($r['createdAt']), '/staff/approvals#a-ref', ['badge-amber', 'Waiting'])];
             }
             foreach ($exports ?? [] as $x) {
-                $items[] = [4, 0, $row('Accounting export ' . $x['batchRef'], d_short($x['periodFrom']) . ' to ' . d_short($x['periodTo']) . ' · net ' . php_money((int) $x['totalMinor']), '/staff/approvals#a-e', ['badge-amber', 'Waiting'])];
+                $items[] = [4, 0, $row('Accounting export ' . $x['batchRef'], d_range($x['periodFrom'], $x['periodTo']) . ' · net ' . php_money((int) $x['totalMinor']), '/staff/approvals#a-e', ['badge-amber', 'Waiting'])];
             }
             foreach ($allot ?? [] as $a) {
-                $items[] = [5, 0, $row('Partner rooms: ' . $a['partnerName'], $a['quantity'] . ' x ' . $a['roomTypeName'] . ' · ' . d_short($a['startDate']) . ' to ' . d_short($a['endDate']), '/staff/approvals#a-a', ['badge-amber', 'Waiting'])];
+                $items[] = [5, 0, $row('Partner rooms: ' . $a['partnerName'], $a['quantity'] . ' x ' . $a['roomTypeName'] . ' · ' . d_range($a['startDate'], $a['endDate']), '/staff/approvals#a-a', ['badge-amber', 'Waiting'])];
             }
             usort($items, fn ($a, $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
             $waiting = array_column($items, 2);
@@ -221,7 +223,7 @@ final class StaffDashboard
             foreach ($h['outbox'] ?? [] as $svc => $o) {
                 $review += (int) ($o['review'] ?? 0);
                 foreach ($o['stuck'] ?? [] as $s) {
-                    $alerts[] = $row(ucfirst($svc) . ': ' . $s['eventType'], 'To ' . $s['handler'] . ' · ' . $s['attempts'] . ' tries' . (!empty($s['lastError']) ? ' · ' . $s['lastError'] : ''), '/staff/admin/health', ['badge-amber', 'Stuck']);
+                    $alerts[] = $row(ucfirst($svc) . ': ' . $s['eventType'], 'To ' . $s['handler'] . ' · ' . $s['attempts'] . ' tries' . (!empty($s['lastError']) ? ' · ' . staff_error_label($s['lastError']) : ''), '/staff/admin/health', ['badge-amber', 'Stuck']);
                 }
             }
             foreach ($h['services'] ?? [] as $s) {
@@ -230,7 +232,7 @@ final class StaffDashboard
                 }
             }
             foreach ($h['notifications']['attention'] ?? [] as $j) {
-                $alerts[] = $row('Email job failed: ' . $j['type'], ($j['attempts'] ?? 0) . ' tries', '/staff/admin/health', ['badge-amber', 'Failed']);
+                $alerts[] = $row(staff_job_label((string) $j['type']) . ' failed', staff_error_label($j['last_error'] ?? null) . ' · ' . ($j['attempts'] ?? 0) . ' tries', '/staff/admin/health', ['badge-amber', 'Failed']);
             }
             $strip[] = ['Open privacy requests', $dash($q === null ? null : count($q)), '/staff/admin/privacy', $overdue ? $overdue . ' overdue' : '', $overdue > 0];
             $strip[] = ['Services up', $up === null ? '-' : $up . ' of ' . $total, '/staff/admin/health', $up !== null && $up < $total ? ($total - $up) . ' down' : '', $up !== null && $up < $total];

@@ -16,6 +16,7 @@ $lobby = Hotel::lobby()[0];
 <section class="relative isolate overflow-hidden bg-ink-950 text-white" aria-labelledby="hero-h">
   <img src="/assets/img/hero-metro-manila-night.webp" alt="" class="absolute inset-0 -z-20 size-full object-cover object-[50%_80%]" width="1920" height="1440" fetchpriority="high">
   <div class="absolute inset-0 -z-10 bg-gradient-to-t from-ink-950/90 via-ink-950/35 to-ink-950/55"></div>
+<div class="absolute inset-0 -z-10 bg-gradient-to-r from-ink-950/60 via-ink-950/30 to-transparent"></div>
   <div class="container-page flex min-h-[38rem] flex-col justify-end gap-10 pb-8 pt-32 sm:min-h-[40rem] sm:pb-12 lg:min-h-[38rem]">
     <div class="max-w-3xl">
       <h1 id="hero-h" class="text-balance font-display text-5xl font-medium leading-[1.02] tracking-[-0.01em] text-white sm:text-6xl lg:text-7xl">Sleep well in Ortigas.</h1>

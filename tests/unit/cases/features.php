@@ -86,4 +86,13 @@ return [
         $svg = Charts::bars('Test chart', 'Three bars', [['label' => '2026-01-01', 'value' => 0.5], ['label' => '2026-01-02', 'value' => 1.0, 'muted' => true], ['label' => '2026-01-03', 'value' => 0.0]], fn ($v) => number_format($v * 100) . '%', 1.0);
         check(str_contains($svg, '<title') && str_contains($svg, '<desc') && substr_count($svg, '<rect') === 3, 'accessible svg with 3 bars');
     },
+    'cancel terms: inside the free window only a one-night stay is called non-refundable' => function (): void {
+        require_once dirname(__DIR__, 3) . '/src/portal/src/Web/helpers.php';
+        $in = '2030-06-10';
+        $late = Lib\Dates::arrivalAt($in) - 3600;   // one hour before arrival: free cancellation is over
+        $three = cancel_terms($in, 48, 980000, $late, 2940000);
+        check(!$three['free'] && $three['back'] === 1960000 && str_contains($three['text'], 'refund ₱19,600') && $three['chip'] === 'First night non-refundable', 'three nights: first night kept, rest comes back');
+        $one = cancel_terms($in, 48, 980000, $late, 980000);
+        check($one['back'] === 0 && $one['chip'] === 'Non-refundable' && str_starts_with($one['text'], 'Non-refundable.'), 'one night: nothing comes back');
+    },
 ];

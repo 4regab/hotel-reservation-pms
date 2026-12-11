@@ -15,7 +15,7 @@ $kpi = function (string $name, string $value, string $target, ?bool $ok, string 
   <?php if ($unavailable) { ?><p class="alert alert-warn mt-4" role="alert">Some figures are missing because these systems did not answer: <?= e(implode(', ', $unavailable)) ?>.</p><?php } ?>
 
   <?php if ($occ) { $t = $occ['totals']; ?>
-    <div class="section-head"><h2>Rooms and room revenue</h2><p class="text-sm text-ink-600">Booked nights from <?= e(d_short($occ['from'])) ?> to <?= e(d($occ['to'])) ?>, including nights still to come.</p></div>
+    <div class="section-head"><h2>Rooms and room revenue</h2><p class="text-sm text-ink-600">Booked nights from <?= e(d_range($occ['from'], $occ['to'])) ?>, including nights still to come.</p></div>
     <ul class="kpi-strip grid-cols-2 lg:grid-cols-4 max-lg:[&>li:nth-child(n+3)]:border-t max-lg:[&>li:nth-child(n+3)]:border-ink-200" aria-label="Rooms and room revenue">
       <li class="min-w-0"><div class="kpi-cell"><p class="kpi-label">Occupancy</p><p class="kpi-value"><?= e($pct($t['occupancy'])) ?></p><p class="kpi-note"><?= e($t['roomNights']) ?> of <?= e($t['roomNightsAvailable']) ?> room-nights</p></div></li>
       <li class="min-w-0"><div class="kpi-cell"><p class="kpi-label">ADR (average daily rate)</p><p class="kpi-value"><?= e(php_money($t['adrMinor'])) ?></p><p class="kpi-note">room revenue per room sold</p></div></li>
@@ -23,7 +23,7 @@ $kpi = function (string $name, string $value, string $target, ?bool $ok, string 
       <li class="min-w-0"><div class="kpi-cell"><p class="kpi-label">Room revenue</p><p class="kpi-value"><?= e(php_money($t['revenueMinor'])) ?></p><p class="kpi-note">booked nights in range</p></div></li>
     </ul>
     <?php if ($rev) { ?>
-      <div class="section-head"><h2>Cash</h2><p class="text-sm text-ink-600">Money received and sent back from <?= e(d_short($rev['from'])) ?> to <?= e(d($rev['to'])) ?>. Only up to today.</p></div>
+      <div class="section-head"><h2>Cash</h2><p class="text-sm text-ink-600">Money received and sent back from <?= e(d_range($rev['from'], $rev['to'])) ?>. Only up to today.</p></div>
       <ul class="kpi-strip grid-cols-3" aria-label="Cash">
         <li class="min-w-0"><div class="kpi-cell"><p class="kpi-label">Payments</p><p class="kpi-value"><?= e(php_money($rev['totals']['paymentsMinor'])) ?></p></div></li>
         <li class="min-w-0"><div class="kpi-cell"><p class="kpi-label">Refunds</p><p class="kpi-value"><?= e(php_money($rev['totals']['refundsMinor'])) ?></p></div></li>

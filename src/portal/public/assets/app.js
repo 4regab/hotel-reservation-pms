@@ -137,6 +137,11 @@
   document.addEventListener('submit', function (ev) {
     var f = ev.target;
     var msg = f && f.getAttribute && f.getAttribute('data-confirm');
+    // "{amount}" in the question is replaced by what was typed in the form's amount box.
+    if (msg && msg.indexOf('{amount}') !== -1) {
+      var amt = f.querySelector('[name="amount"]');
+      msg = msg.replace('{amount}', 'PHP ' + (amt ? amt.value.trim() : ''));
+    }
     if (msg && !window.confirm(msg)) ev.preventDefault();
   });
 
@@ -330,8 +335,9 @@
     var tIn = trigger(inEl);
     var tOut = trigger(outEl);
     var noYearF = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  var otherYearF = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });   // no weekday, so the year fits in the narrow phone field
     // The year is left out for dates in the current year: it is clutter on a small screen. A bad or empty date never breaks the page.
-    function show(v) { var t = at(v); return isNaN(t) ? 'Add date' : (t.getUTCFullYear() === new Date().getUTCFullYear() ? noYearF : shortF).format(t); }
+    function show(v) { var t = at(v); return isNaN(t) ? 'Add date' : (t.getUTCFullYear() === new Date().getUTCFullYear() ? noYearF : otherYearF).format(t); }
     function sync() {
       tIn.firstChild.textContent = show(inEl.value);
       tOut.firstChild.textContent = show(outEl.value);
@@ -684,6 +690,43 @@
     for (var i = 0; i < boxes.length; i++) {
       if (boxes[i].offsetParent !== null) { ev.preventDefault(); boxes[i].focus(); return; }
     }
+  });
+  // Staff menu sheet: focus moves into the sheet on open, Tab stays inside it, the button says "Close menu" while open.
+  document.querySelectorAll('details.staff-sheet-host').forEach(function (menu) {
+    var btn = menu.querySelector('summary');
+    var sheet = menu.querySelector('.staff-sheet');
+    if (!btn || !sheet) return;
+    function focusables() {
+      return Array.prototype.slice.call(sheet.querySelectorAll('a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select, textarea')).filter(function (el) { return el.offsetParent !== null; });
+    }
+    menu.addEventListener('toggle', function () {
+      btn.setAttribute('aria-label', menu.open ? 'Close menu' : 'Menu');
+      var lbl = btn.lastElementChild; if (lbl) lbl.textContent = menu.open ? 'Close' : 'Menu';
+      if (menu.open) { var f = focusables(); if (f.length) f[0].focus(); }
+      else if (sheet.contains(document.activeElement)) btn.focus();
+    });
+    menu.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Tab' || !menu.open) return;
+      var f = [btn].concat(focusables());
+      var i = f.indexOf(document.activeElement);
+      if (ev.shiftKey && i <= 0) { ev.preventDefault(); f[f.length - 1].focus(); }
+      else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
+    });
+  });
+  // Housekeeping "Report a problem": open the panel on this page (no reload), pick the room and move focus to the form.
+  document.addEventListener('click', function (ev) {
+    var a = ev.target.closest && ev.target.closest('a[data-report-room]');
+    var panel = document.getElementById('report');
+    if (!a || !panel) return;
+    ev.preventDefault();
+    panel.hidden = false; panel.open = true;
+    var sel = panel.querySelector('select[name="roomId"]');
+    var id = a.getAttribute('data-report-room');
+    if (sel && id && id !== '1') sel.value = id;
+    panel.scrollIntoView({ block: 'start' });
+    var why = panel.querySelector('textarea[name="reason"]');
+    if (why) why.focus({ preventScroll: true });
+    var more = a.closest('details[data-menu="more"]'); if (more) more.open = false;
   });
   // ==== end staff bot (phase 2) ====
 })();

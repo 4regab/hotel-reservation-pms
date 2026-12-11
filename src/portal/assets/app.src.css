@@ -392,6 +392,8 @@
   .pill-seg .input:focus { @apply outline-2 outline-offset-4 outline-clay-700; }
   .pill-seg .input::placeholder { @apply text-ink-500; }
   .pill-seg .dp-trigger svg, .pill-seg .who-trigger svg { @apply hidden; }
+/* The whole grey box opens the picker, not only the 36 px button inside it (44 px tap target). */
+.pill-seg .dp-trigger::after, .pill-seg .who-trigger::after { content: ""; @apply absolute inset-0; }
   .pill-go { @apply col-span-2 inline-flex h-14 items-center justify-center gap-2 rounded-2xl bg-clay-500 px-6 text-base font-semibold text-ink-950 hover:bg-clay-400; transition: transform 160ms var(--ease-out-strong), background-color 160ms ease; }
   .pill-go:active { transform: scale(0.97); }
   .pill-go svg { @apply size-5; }
