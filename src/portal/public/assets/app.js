@@ -641,6 +641,8 @@
       if (first) first.focus();
     });
     box.querySelector('.who-fallback').replaceWith(trigger);
+    // The hidden <select>s lived in the fallback just removed; put them back in the form so Search sends the chosen values.
+    sels.forEach(function (s) { box.appendChild(s); });
     sync();
   });
 
