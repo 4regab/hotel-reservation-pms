@@ -115,6 +115,10 @@
   .input:focus { @apply border-clay-700 outline-2 outline-offset-0 outline-clay-700; }
   .input[aria-invalid="true"] { @apply border-red-700; }
   .input:disabled { @apply cursor-not-allowed bg-ink-50 text-ink-500; }
+  .password-field { @apply relative; }
+  .password-field > .input { @apply pr-14; }
+  .password-toggle { @apply absolute inset-y-0 right-0 z-10 flex min-h-12 min-w-12 items-center justify-center rounded-r-xl text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-950; }
+  .password-toggle svg { @apply size-5; }
 
   /* The floating booking bar: labelled wells and one accent button. */
   .search-bar { @apply rounded-3xl bg-white p-3 shadow-float ring-1 ring-black/5 sm:p-4; }

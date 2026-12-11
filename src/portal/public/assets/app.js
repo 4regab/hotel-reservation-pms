@@ -95,6 +95,42 @@
     document.addEventListener('click', function (ev) { if (menu.open && !menu.contains(ev.target)) menu.open = false; });
   });
 
+  // Password visibility controls. Each button derives and changes only its aria-controls input.
+  // A button is shown only while its input has text; an emptied field that was revealed goes back to masked.
+  document.querySelectorAll('[data-password-toggle]').forEach(function (button) {
+    var input = document.getElementById(button.getAttribute('aria-controls'));
+    if (!input || input.tagName !== 'INPUT') return;
+    // The icon shows the field's current state: slashed eye while masked, open eye while revealed.
+    var maskedIcon = button.querySelector('[data-password-icon="masked"]');
+    var revealedIcon = button.querySelector('[data-password-icon="revealed"]');
+
+    function render() {
+      var visible = input.type === 'text';
+      button.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      button.setAttribute('aria-label', button.getAttribute(visible ? 'data-hide-label' : 'data-show-label'));
+      // SVG elements have no `hidden` property, so switch the attribute instead.
+      if (maskedIcon) maskedIcon.toggleAttribute('hidden', visible);
+      if (revealedIcon) revealedIcon.toggleAttribute('hidden', !visible);
+    }
+
+    function sync() {
+      if (input.value === '' && input.type === 'text') input.type = 'password';
+      render();
+      button.hidden = input.value === '';
+    }
+
+    button.addEventListener('click', function () {
+      input.type = input.type === 'text' ? 'password' : 'text';
+      render();
+    });
+    input.addEventListener('input', sync);
+    input.addEventListener('change', sync);
+    window.addEventListener('pageshow', sync);
+    // Some browsers fill saved passwords just after load without firing an event.
+    window.addEventListener('load', function () { setTimeout(sync, 150); });
+    sync();
+  });
+
   // Keep check-out after check-in in date pickers.
   document.querySelectorAll('[data-date-pair]').forEach(function (form) {
     var inEl = form.querySelector('[data-checkin]');
