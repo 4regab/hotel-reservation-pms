@@ -30,6 +30,8 @@ final class StaffDashboard
         $strip = [];
         $lists = [];
         $primary = null;
+        $managerHk = ['notReady' => null, 'inspect' => null, 'out' => null, 'typeName' => []];
+        $pay = null;
         $left = fn (?string $iso): ?int => $iso ? max(0, (int) ceil((strtotime($iso) - time()) / 60)) : null;
         $mins = fn (int $m): string => $m === 0 ? 'under a minute' : plural($m, 'minute');
         $row = fn (string $title, string $sub, string $href, ?array $badge = null, string $end = '', ?array $action = null): array => compact('title', 'sub', 'href', 'badge', 'end', 'action');
@@ -132,16 +134,14 @@ final class StaffDashboard
             $now = $blocks === null ? null : array_values(array_filter($blocks, fn ($x) => $x['status'] === 'APPROVED' && $x['startDate'] <= $today));
             $soon = $blocks === null ? null : array_values(array_filter($blocks, fn ($x) => $x['status'] === 'APPROVED' && $x['startDate'] > $today));
             $blockRow = fn (array $b, ?array $badge = null) => $row('Room ' . $b['roomNumber'], $b['reason'] . ' · ' . d_range($b['startDate'], $b['endDate']), '/staff/maintenance', $badge);
-            if ($role === 'maintenance') {
-                $primary = ['Block a room', '/staff/maintenance'];
-                $strip[] = ['Blocked now', $dash($now === null ? null : count($now)), '/staff/maintenance', '', false];
-                $strip[] = ['Coming up', $dash($soon === null ? null : count($soon)), '/staff/maintenance', '', false];
-                $strip[] = ['Waiting for manager', $dash($wait === null ? null : count($wait)), '/staff/maintenance', '', false];
-                $lists[] = $list('Blocked now', '/staff/maintenance', 'Open the page', $now === null ? null : array_map($blockRow, $now), 'No room is blocked right now.');
-                $lists[] = $list('Coming up', '/staff/maintenance', 'Open the page', $soon === null ? null : array_map($blockRow, $soon), 'No blocks are planned.');
-                if ($wait) {
-                    $lists[] = $list('Waiting for the manager', '/staff/maintenance', 'Open the page', array_map(fn ($b) => $blockRow($b, ['badge-amber', 'Waiting']), $wait), '');
-                }
+            $primary = ['Block a room', '/staff/maintenance'];
+            $strip[] = ['Blocked now', $dash($now === null ? null : count($now)), '/staff/maintenance', '', false];
+            $strip[] = ['Coming up', $dash($soon === null ? null : count($soon)), '/staff/maintenance', '', false];
+            $strip[] = ['Waiting for manager', $dash($wait === null ? null : count($wait)), '/staff/maintenance', '', false];
+            $lists[] = $list('Blocked now', '/staff/maintenance', 'Open the page', $now === null ? null : array_map($blockRow, $now), 'No room is blocked right now.');
+            $lists[] = $list('Coming up', '/staff/maintenance', 'Open the page', $soon === null ? null : array_map($blockRow, $soon), 'No blocks are planned.');
+            if ($wait) {
+                $lists[] = $list('Waiting for the manager', '/staff/maintenance', 'Open the page', array_map(fn ($b) => $blockRow($b, ['badge-amber', 'Waiting']), $wait), '');
             }
         }
 
