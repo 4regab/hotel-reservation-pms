@@ -4,7 +4,7 @@
   <p class="page-sub max-w-2xl">A manager sets rooms aside for each partner before the partner sells them. Importing a partner's booking file moves one reserved room to confirmed. A booking is never accepted without a reserved room.</p>
 
   <section class="mt-6" aria-labelledby="al-h"><div class="section-head"><h2 id="al-h">Allotments</h2></div>
-    <?= form_open($c, '/staff/ota/allotments', 'card card-pad mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-end', 'data-date-pair') ?>
+    <?= form_open($c, '/staff/ota/allotments', 'card card-pad mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-start', 'data-date-pair') ?>
       <?= select_field('Partner', 'partnerId', ['' => 'Choose a partner'] + array_column($partners, 'name', 'partnerId'), '', 'required') ?>
       <?= select_field('Room type', 'roomTypeId', ['' => 'Choose a room type'] + $types, '', 'required') ?>
       <?= field('From', 'startDate', 'date', plus_days(today(), 7), 'required min="' . e(today()) . '" data-checkin') ?>

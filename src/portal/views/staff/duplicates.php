@@ -21,7 +21,7 @@ $label = fn (array $x) => $x['fullName'] . ' (' . $x['email'] . ') · ' . plural
           <ul class="mt-1 space-y-1 text-sm text-ink-800"><?php foreach (array_slice($pairs, 0, 5) as $p) { echo $pl($p); } ?></ul>
           <?php if (count($pairs) > 5) { ?><details class="mt-1"><summary class="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-ink-800 underline decoration-ink-300 underline-offset-4">Show <?= e(count($pairs) - 5) ?> more matches</summary>
             <ul class="mt-1 space-y-1 text-sm text-ink-800"><?php foreach (array_slice($pairs, 5) as $p) { echo $pl($p); } ?></ul></details><?php } ?>          <?php if (count($g['guests']) > 2) { ?><p class="mt-2 text-sm text-ink-600">This group has <?= count($g['guests']) ?> records. Not every pair matches, so only pairs that share something can be merged. Merge two at a time.</p><?php } ?>
-          <?= form_open($c, '/staff/guests/merge', 'mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end') ?>
+          <?= form_open($c, '/staff/guests/merge', 'mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end') ?>
             <?= select_field('Keep this record', 'keepGuestId', ['' => 'Choose a record'] + array_column(array_map(fn ($x) => ['id' => $x['guestId'], 'l' => $label($x)], $g['guests']), 'l', 'id'), '', 'required') ?>
             <?= select_field('Remove this record (its bookings move to the kept one)', 'mergeGuestId', ['' => 'Choose a record'] + array_column(array_map(fn ($x) => ['id' => $x['guestId'], 'l' => $label($x)], $g['guests']), 'l', 'id'), '', 'required') ?>
             <button class="btn btn-primary">Review merge</button>
