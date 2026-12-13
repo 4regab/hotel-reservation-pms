@@ -187,7 +187,7 @@ final class StaffOps
         $verb = self::verb($verb);
         return $c->act(function () use ($c, $id, $verb): void {
             $c->svc('billing', 'POST', '/internal/refunds/' . $id . '/' . $verb, $verb === 'reject' ? ['note' => $c->post('note')] : []);
-        }, $verb === 'approve' ? 'Refund approved and sent.' : 'Refund declined.', '/staff/approvals#a-ref');
+        }, $verb === 'approve' ? 'Refund approved and sent.' : 'Refund declined.', $c->backTo('/staff/approvals#a-ref'), $c->backTo('/staff/approvals#a-ref'));
     }
 
     public static function maintenanceDecision(Ctx $c, string $id, string $verb): array

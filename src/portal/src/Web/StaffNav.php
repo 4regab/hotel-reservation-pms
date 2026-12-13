@@ -20,6 +20,8 @@ final class StaffNav
         ['/staff/housekeeping', 'Housekeeping', 'housekeeping', 'Rooms', ['reception', 'housekeeping', 'manager']],
         // Housekeepers report a repair from the Housekeeping board (and are sent there if they open this page). Reception only reads the list.
         ['/staff/maintenance', 'Maintenance', 'maintenance', 'Rooms', ['reception', 'maintenance', 'manager']],
+        // The cashier's way into a staying guest's bill (reception and the manager use the front desk's In house list).
+        ['/staff/staying', 'Guests staying', 'guests', 'Money', ['cashier']],
         ['/staff/finance', 'Payments', 'payments', 'Money', ['cashier', 'manager']],
         ['/staff/reports', 'Reports', 'reports', 'Money', ['cashier', 'manager', 'it']],
         ['/staff/ota', 'Partners', 'partners', 'Setup', ['reception', 'manager']],

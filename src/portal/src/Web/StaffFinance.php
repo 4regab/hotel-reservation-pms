@@ -24,6 +24,53 @@ final class StaffFinance
         $p('/staff/finance/exports', self::exportRequest(...));
         $g('/staff/finance/exports/{id}/download', self::exportDownload(...));
         $g('/staff/reports', self::reports(...));
+        $g('/staff/staying', self::stayingPage(...));
+    }
+
+    /**
+     * Guests checked in right now, soonest to leave first, each with what they owe at this moment.
+     * Only the first $limit get their bill read (one call each), so the dashboard stays quick; the rest have due = null.
+     * @return ?array{total:int,rows:list<array{r:array,due:?int}>} null when Booking does not answer
+     */
+    public static function guestsStaying(Ctx $c, int $limit): ?array
+    {
+        try {
+            $all = $c->svc('booking', 'GET', '/internal/reservations?status=CHECKED_IN&order=arrival&limit=200')['reservations'];
+        } catch (ApiException) {
+            return null;
+        }
+        usort($all, fn ($a, $b) => [$a['checkOut'], $a['guestName']] <=> [$b['checkOut'], $b['guestName']]);
+        $rows = [];
+        foreach (array_slice($all, 0, $limit) as $r) {
+            try {
+                [$st, $f] = $c->svcRaw('billing', 'GET', '/internal/folios/' . $r['reservationId']);
+                $due = $st === 200 && ($f['folioOpen'] ?? false) ? (int) $f['balanceMinor'] : null;
+            } catch (ApiException) {
+                $due = null;
+            }
+            $rows[] = ['r' => $r, 'due' => $due];
+        }
+        return ['total' => count($all), 'rows' => $rows];
+    }
+
+    /** When a staying guest leaves, in words: "leaves today", "leaves 14 Dec" or "was due out 11 Dec". */
+    public static function leaves(string $checkOut): string
+    {
+        $today = today();
+        return $checkOut < $today ? 'was due out ' . d_short($checkOut) : ($checkOut === $today ? 'leaves today' : 'leaves ' . d_short($checkOut));
+    }
+
+    /** What a staying guest owes now, as a badge. "Paid so far" because the stay is still open: new charges can still come. */
+    public static function dueBadge(?int $due): ?array
+    {
+        return $due === null ? null : ($due > 0 ? ['badge-red', php_money($due) . ' due'] : ['badge-green', 'Paid so far']);
+    }
+
+    /** GET /staff/staying: every guest checked in now, with their balance and a way into their bill (the cashier's list). */
+    public static function stayingPage(Ctx $c): array
+    {
+        $c->require('cashier', 'manager');
+        return View::page($c, 'staff/staying', ['staying' => self::guestsStaying($c, 200)], 'Guests staying');
     }
 
     /** Booking codes and guest names for a list of reservation ids. @return array<string,array{0:string,1:string}> */
@@ -66,6 +113,10 @@ final class StaffFinance
         } elseif ($tab === 'refunds') {
             $status = in_array($c->q('status'), ['REQUESTED', 'COMPLETED', 'REJECTED'], true) ? $c->q('status') : '';
             $all = $c->svc('billing', 'GET', '/internal/refunds' . ($status !== '' ? '?status=' . $status : ''))['refunds'];
+            // Requests still to decide come first, then sent refunds (latest sent on top), then declined ones.
+            // Billing lists newest-asked first, so within a group that order stays when there is no sent time.
+            $rank = ['REQUESTED' => 0, 'COMPLETED' => 1, 'REJECTED' => 2];
+            usort($all, fn ($a, $b) => [$rank[$a['status']] ?? 3, (string) ($b['completedAt'] ?? '')] <=> [$rank[$b['status']] ?? 3, (string) ($a['completedAt'] ?? '')]);
             $per = 50;
             $page = max(1, min((int) ceil(max(1, count($all)) / $per), (int) $c->q('page', '1')));
             $slice = array_slice($all, ($page - 1) * $per, $per);
